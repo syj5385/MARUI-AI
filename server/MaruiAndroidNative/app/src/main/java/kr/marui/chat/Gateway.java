@@ -187,29 +187,83 @@ class Gateway {
         void onProgress(long downloaded, long total);
     }
 
+    @SuppressWarnings("deprecation")
+    void verifyApk(android.content.pm.PackageManager manager,File file,long code) throws Exception {
+        boolean modern=android.os.Build.VERSION.SDK_INT>=28;
+        android.content.pm.PackageInfo apk=manager.getPackageArchiveInfo(file.getAbsolutePath(), modern
+                ? android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES : android.content.pm.PackageManager.GET_SIGNATURES);
+        if (apk==null || !AndroidReleases.APP.equals(apk.packageName)
+                || (modern ? apk.getLongVersionCode() : apk.versionCode)!=code)
+            throw new SecurityException("설치 파일의 앱 또는 버전이 일치하지 않습니다.");
+        android.content.pm.Signature[] signers=modern && apk.signingInfo!=null
+                ? apk.signingInfo.getApkContentsSigners() : apk.signatures;
+        if (signers==null || signers.length!=1) throw new SecurityException("설치 파일 서명을 확인할 수 없습니다.");
+        byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(signers[0].toByteArray());
+        StringBuilder cert=new StringBuilder();
+        for (byte b:hash) cert.append(String.format(Locale.ROOT,"%02x",b & 255));
+        if (!cert.toString().equals("14c291a0af307ef73dcd3a9f59b75b02dc14f4d04f3225e5301f82d9626493bf"))
+            throw new SecurityException("설치 파일의 서명이 일치하지 않습니다.");
+    }
+
+    String githubJson(String url,int limit) throws IOException {
+        if (closed) throw new InterruptedIOException();
+        return AndroidReleases.read(url,limit,connections);
+    }
+
     JSONObject androidUpdateInfo() throws Exception {
-        return get("/v1/android/update");
+        try {
+            return AndroidReleases.latest(this::githubJson);
+        } catch (javax.net.ssl.SSLException invalid) {
+            throw invalid;
+        } catch (IOException unavailable) {
+            if (closed) throw unavailable;
+            JSONObject info=get("/v1/android/update");
+            // Never allow a fallback manifest to redirect the authenticated download.
+            info.put("download_path",AndroidReleases.FALLBACK);
+            return info;
+        }
     }
 
     String downloadApk(String path, File destination, ApkProgress progress) throws Exception {
-        if (!"/v1/android/update/apk".equals(path))
-            throw new IOException("올바른 업데이트 파일 주소가 아닙니다.");
-        if (closed) throw new IOException("요청이 만료됐습니다.");
-        URL url = new URL(origin + path);
-        HttpsURLConnection c = openConnection(url);
+        if (closed) throw new InterruptedIOException();
+        if (path.startsWith(AndroidReleases.BASE)) {
+            try {
+                return githubApk(path,destination,progress);
+            } catch (javax.net.ssl.SSLException invalid) {
+                throw invalid;
+            } catch (IOException unavailable) {
+                if (closed) throw unavailable;
+                // AppUpdater still verifies the original GitHub size, hash, package and signer.
+                path=AndroidReleases.FALLBACK;
+            }
+        }
+        if (!AndroidReleases.FALLBACK.equals(path)) throw new SecurityException();
+        return gatewayApk(destination,progress);
+    }
+
+    String githubApk(String path, File destination, ApkProgress progress) throws Exception {
+        return streamApk(AndroidReleases.open(path,connections),destination,progress);
+    }
+
+    String gatewayApk(File destination, ApkProgress progress) throws Exception {
+        HttpsURLConnection c=openConnection(new URL(origin+AndroidReleases.FALLBACK));
+        c.setInstanceFollowRedirects(false);
+        c.setUseCaches(false);
+        c.setConnectTimeout(15000);
+        MobileTask.prove(c,"GET");
+        c.setReadTimeout(120000);
+        c.setRequestMethod("GET");
+        c.setRequestProperty("Origin", origin);
+        c.setRequestProperty("X-Chat-Client", "web");
+        c.setRequestProperty("Accept", "application/vnd.android.package-archive, */*");
+        if (cookie != null) c.setRequestProperty("Cookie", cookie);
         connections.add(c);
+        return streamApk(c,destination,progress);
+    }
+
+    private String streamApk(HttpsURLConnection c,File destination,ApkProgress progress) throws Exception {
         try {
             if (closed) throw new InterruptedIOException();
-            c.setInstanceFollowRedirects(false);
-            c.setUseCaches(false);
-            c.setConnectTimeout(15000);
-            MobileTask.prove(c,"GET");
-            c.setReadTimeout(120000);
-            c.setRequestMethod("GET");
-            c.setRequestProperty("Origin", origin);
-            c.setRequestProperty("X-Chat-Client", "web");
-            c.setRequestProperty("Accept", "application/vnd.android.package-archive, */*");
-            if (cookie != null) c.setRequestProperty("Cookie", cookie);
             int status = c.getResponseCode();
             if (status < 200 || status >= 300) {
                 JSONObject error = obj();
@@ -234,6 +288,7 @@ class Gateway {
                 int n;
                 while ((n = source.read(buffer)) != -1) {
                     if (closed) throw new InterruptedIOException();
+                    if (written+n>AndroidReleases.MAX_BYTES) throw new SecurityException();
                     out.write(buffer, 0, n);
                     digest.update(buffer, 0, n);
                     written += n;

@@ -125,7 +125,6 @@ public partial class App : Application
             Notifications.Dispose();
             Gateway.Dispose();
             Gateway = candidate;
-            _updates?.RefreshBadge();
             ImageCache = cache;
             Notifications = new BackgroundNotificationService(Gateway, KeyStore, Prefs, TrayNotifications);
             _ = Task.Run(() => cache.SweepExpired());

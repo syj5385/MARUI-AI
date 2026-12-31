@@ -163,6 +163,11 @@ final class AppUpdater {
             if (manual) a.notice("현재 최신 버전입니다 (v" + a.appVersion() + ").");
             return;
         }
+        if (!str(info,"sha256").matches("[0-9a-fA-F]{64}") || info.optLong("size_bytes")<=0
+                || info.optLong("size_bytes")>AndroidReleases.MAX_BYTES) {
+            if (manual) a.notice("업데이트 검증 정보가 올바르지 않습니다.");
+            return;
+        }
         long minSupported = info.optLong("min_supported_version_code", latestCode);
         boolean mandatory = info.optBoolean("force_update", true) || currentCode < minSupported;
         showDialog(info, mandatory);
@@ -304,7 +309,7 @@ final class AppUpdater {
                     try {
                         File dir = updateDir();
                         cleanOldApks(dir);
-                        staging = new File(dir, "downloading-" + versionCode + ".apk.tmp");
+                        staging = new File(dir, "downloading-" + versionCode + ".apk");
                         String actualSha =
                                 client.downloadApk(
                                         downloadPath,
@@ -313,10 +318,10 @@ final class AppUpdater {
                                             long denom = total > 0 ? total : expectedSize;
                                             a.ui.post(() -> updateProgress(downloaded, denom));
                                         });
-                        if (expectedSha256.length() == 64
-                                && !expectedSha256.equalsIgnoreCase(actualSha)) {
+                        if (expectedSize != staging.length() || !expectedSha256.equalsIgnoreCase(actualSha)) {
                             throw new IOException("업데이트 파일 무결성 검증(SHA-256)에 실패했습니다.");
                         }
+                        client.verifyApk(a.getPackageManager(),staging,versionCode);
                         File finalFile = new File(dir, apkFileName(versionCode));
                         if (finalFile.exists() && !finalFile.delete()) {
                             throw new IOException("기존 임시 업데이트 파일을 정리할 수 없습니다.");

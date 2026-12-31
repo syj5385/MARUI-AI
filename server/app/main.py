@@ -33,7 +33,7 @@ from . import intent_chips
 from . import chat_uploads, vault, tool_capabilities, secure_actions, tool_development, sdk_catalog as sdk_settings
 from . import skill_review, skill_versions, skill_format, skill_edits, skill_history, session_skills
 from . import media_preview, web_research, skill_import, reply_views, interactive_view, key_runner
-from . import first_setup, work_history, result_inbox, storage_management, usage_meter, memory_language, android_updates, windows_updates, image_thumbs
+from . import first_setup, work_history, result_inbox, storage_management, usage_meter, memory_language, android_updates, image_thumbs
 from .antigravity import Antigravity
 from .artifacts import copy_artifacts, disposition as artifact_disposition, references as artifact_references
 from .attachments import CHAT_MEDIA_TYPE, CHAT_METADATA_LIMIT, ATTACHMENT_BODY_LIMIT, Attachment, image_reference, reply_reference
@@ -2738,19 +2738,6 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     @app.get("/health")
     async def health():
         return {"status": "ok"}
-
-    @app.get("/v1/windows/update", include_in_schema=False)
-    async def windows_update_info():
-        release = windows_updates.release(db.path)
-        return JSONResponse(release[0] if release else {"available": False}, headers={"Cache-Control":"no-store"})
-
-    @app.get("/v1/windows/update/installer", include_in_schema=False)
-    async def windows_installer():
-        release = windows_updates.release(db.path)
-        if not release:
-            raise ApiError("windows_release_not_found", 404)
-        return FileResponse(release[1], media_type="application/octet-stream", filename=release[1].name,
-                            headers={"Cache-Control":"no-store"})
 
     @app.get(android_updates.UPDATE_INFO_PATH, include_in_schema=False)
     async def android_update_info():

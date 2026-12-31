@@ -2,6 +2,8 @@
 
 ## 미배포 · 2026-12-31 (KST)
 
+- Prefer GitHub Releases, retain the Gateway as a fallback, and verify APK identity, version, size, SHA-256 and release certificate before installation.
+
 - Keep thread focus after hardware Enter. Support continuous answer selection with touch handles and mouse drag, including table cells and Ctrl+C.
 
 - Add opt-in Android SMS and notification automation through chat. Confirm on the phone, extract minimal facts, apply scheduled tool permissions and suppress duplicate record dispatch. Manual runs and existing reviews stay read-only.

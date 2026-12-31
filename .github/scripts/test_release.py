@@ -72,6 +72,7 @@ class ReleaseTests(unittest.TestCase):
     def asset(self, prefix, name):
         folder = self.root / f"{prefix}-release-4-2"
         folder.mkdir()
+        (folder / ("android-update.json" if prefix=="apk" else "windows-update.json")).write_text("{}")
         path = folder / name
         path.write_bytes(b"binary")
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -86,7 +87,9 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual((self.root / "calls").read_text(), "called\n")
         args = (self.root / "args").read_text().splitlines()
         self.assertEqual(args[:3], ["release", "create", "v1.2.5"])
-        self.assertEqual(set(args[-4:]), {str(p) + suffix for p in (exe, apk) for suffix in ("", ".sha256")})
+        expected = {str(p) + suffix for p in (exe, apk) for suffix in ("", ".sha256")}
+        expected.update([str(exe.parent/"windows-update.json"),str(apk.parent/"android-update.json")])
+        self.assertEqual(set(args[-6:]), expected)
 
     def test_android_only(self):
         apk = self.asset("apk", "app.apk")
@@ -98,6 +101,30 @@ class ReleaseTests(unittest.TestCase):
         self.asset("windows", "MaruiWindowsNative-Setup-1.1.1.exe")
         self.assertEqual(self.publish().returncode, 0)
         self.assertIn("windows-v1.1.1", (self.root / "args").read_text())
+
+    def test_require_platform_metadata(self):
+        exe = self.asset("windows", "MaruiWindowsNative-Setup-1.1.1.exe")
+        (exe.parent/"windows-update.json").unlink()
+        self.assertNotEqual(self.publish().returncode, 0)
+        apk = self.asset("apk","app.apk")
+        (apk.parent/"android-update.json").unlink()
+        self.assertNotEqual(self.publish(android=True,windows=False).returncode,0)
+        self.assertFalse((self.root/"calls").exists())
+
+    def test_windows_manifest_step_on_runner_shell(self):
+        # Exercise the exact workflow command using macOS /bin/bash (3.2 on the release host).
+        workflow = (SCRIPTS.parent / "workflows/deploy.yml").read_text()
+        step = workflow.split("- name: Prepare signed Windows metadata", 1)[1].split("- name:", 1)[0]
+        command = step.split("run: |", 1)[1]
+        for verify in ("false", "true"):
+            with self.subTest(verify=verify):
+                result = subprocess.run(["/bin/bash", "-c",
+                    'python3() { printf "%s\\n" "$@"; }\n' + command],
+                    cwd=self.root, text=True, capture_output=True,
+                    env={**self.env, "NOTES":"test", "VERIFY_ONLY":verify})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(),
+                    ["server/scripts/publish_windows.py", str(self.root / "windows-release-4-2")])
 
     def test_server_only(self):
         self.assertEqual(self.publish(server=True, windows=False).returncode, 0)

@@ -1,4 +1,4 @@
-"""Sign the Windows update on the release Mac and atomically publish verified bytes."""
+"""Prepare a signed Windows manifest next to the GitHub Release installer."""
 import base64
 import hashlib
 import json
@@ -33,44 +33,8 @@ def build(folder, version, notes, key):
                                  signature=base64.b64encode(signature).decode())).encode()
 
 
-INSTALL = """
-import os, hashlib, json, base64, sys, pathlib
-path = pathlib.Path(sys.argv[1])
-incoming = pathlib.Path(sys.argv[2])
-envelope = sys.stdin.buffer.read()
-data = json.loads(base64.b64decode(json.loads(envelope)['payload']))
-with incoming.open('rb') as stream:
-    if hashlib.file_digest(stream,'sha256').hexdigest() != data['sha256']:
-        raise ValueError("Copy failed")
-os.replace(incoming,path)
-tmp = path.with_suffix('.json.tmp')
-tmp.write_bytes(envelope)
-os.replace(tmp,path.parent/'release.json')
-"""
-VERIFY = """
-import urllib.request
-url = "http://127.0.0.1:8000/v1/windows/update"
-with urllib.request.urlopen(url,timeout=15) as response:
-    if json.load(response) != json.loads(envelope):
-        raise ValueError("Gateway update metadata mismatch")
-with urllib.request.urlopen(url + "/installer",timeout=90) as response:
-    if hashlib.file_digest(response,"sha256").hexdigest() != data["sha256"]:
-        raise ValueError("Gateway installer download mismatch")
-for old in path.parent.glob("MaruiWindowsNative-Setup-*.exe"):
-    if old != path:
-        old.unlink()
-"""
-
-
 if __name__ == "__main__":
     key = Path.home()/".config/marui-release/windows-v1.pem"
-    version = os.environ["WINDOWS_VERSION"]
-    path, envelope = build(Path(sys.argv[1]),version,os.getenv("NOTES",""),key)
-    if "--verify-only" not in sys.argv:
-        container = os.getenv("MARUI_GATEWAY_CONTAINER","llm-gateway-gateway-1")
-        target = Path("/state/gateway/windows-releases")/path.name
-        incoming = target.with_suffix(".incoming")
-        subprocess.run(["docker","exec",container,"mkdir","-p",str(target.parent)],check=True)
-        subprocess.run(["docker","cp",str(path),f"{container}:{incoming}"],check=True)
-        subprocess.run(["docker","exec","-i",container,"python","-c",INSTALL+VERIFY,str(target),str(incoming)],
-                       input=envelope,check=True)
+    folder = Path(sys.argv[1])
+    _, envelope = build(folder, os.environ["WINDOWS_VERSION"], os.getenv("NOTES", ""), key)
+    (folder / "windows-update.json").write_bytes(envelope)

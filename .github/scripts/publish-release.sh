@@ -13,8 +13,11 @@ if [[ "$APK_CHANGED" == true ]]; then
   title="$tag (Android)"
   if [[ "$SERVER_CHANGED" == true ]]; then title="$tag (Server + Android)"; fi
   dir="$RUNNER_TEMP/apk-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+  [[ -s "$dir/android-update.json" ]] || { echo "Missing Android manifest" >&2; exit 1; }
+  assets+=("$dir/android-update.json")
   for apk in "$dir"/*.apk; do
     [[ -s "$apk" && -s "$apk.sha256" ]] || { echo "Missing APK or SHA-256" >&2; exit 1; }
+    (cd "$dir" && shasum -a 256 "$(basename "$apk")" | cmp - "$apk.sha256")
     assets+=("$apk" "$apk.sha256")
   done
 elif [[ "$WINDOWS_CHANGED" == true ]]; then
@@ -37,7 +40,8 @@ if [[ "$WINDOWS_CHANGED" == true ]]; then
     [[ -s "$name" ]]
     shasum -a 256 "$name" | cmp - "$name.sha256"
   )
-  assets+=("$dir/$name" "$dir/$name.sha256")
+  [[ -s "$dir/windows-update.json" ]] || { echo "Missing signed Windows manifest" >&2; exit 1; }
+  assets+=("$dir/$name" "$dir/$name.sha256" "$dir/windows-update.json")
 fi
 
 # Bash 3.2 on the macOS runner treats an empty array as unset under nounset.

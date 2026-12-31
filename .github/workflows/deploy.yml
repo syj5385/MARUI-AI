@@ -102,6 +102,7 @@ jobs:
           path: ${{ runner.temp }}/windows-release-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Configure Docker for the runner
+        if: needs.plan.outputs.server == 'true' || needs.plan.outputs.apk == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -163,7 +164,7 @@ jobs:
           if [[ "$VERIFY_ONLY" == true ]]; then args+=(--skip-publish); fi
           bash server/scripts/build_and_publish_apk.sh "${args[@]}"
 
-      - name: Verify and publish signed Windows update to Gateway
+      - name: Prepare signed Windows metadata for GitHub Releases
         if: needs.plan.outputs.windows == 'true'
         env:
           WINDOWS_VERSION: ${{ needs.windows.outputs.version }}
@@ -171,11 +172,8 @@ jobs:
         run: |
           set -euo pipefail
           export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-          export DOCKER_CONFIG="$MARUI_CI_DOCKER_CONFIG" DOCKER_HOST="$MARUI_CI_DOCKER_HOST"
-          args=()
-          if [[ "$VERIFY_ONLY" == true ]]; then args+=(--verify-only); fi
           if [[ -z "$NOTES" ]]; then export NOTES="$(git log -1 --pretty=format:%s)"; fi
-          python3 server/scripts/publish_windows.py "$RUNNER_TEMP/windows-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "${args[@]}"
+          python3 server/scripts/publish_windows.py "$RUNNER_TEMP/windows-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
       - name: Create GitHub Release
         if: needs.plan.outputs.release == 'true' && env.VERIFY_ONLY != 'true'

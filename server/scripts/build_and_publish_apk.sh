@@ -325,6 +325,9 @@ if [[ "$SKIP_PUBLISH" != "1" ]]; then
   elif [[ -n "$NOTES" ]]; then
     PUBLISH_CMD+=(--notes "$NOTES")
   fi
+  if [[ -n "$OUTPUT_DIR" ]]; then
+    PUBLISH_CMD+=(--manifest-out "$OUTPUT_DIR/android-update.json")
+  fi
   "${PUBLISH_CMD[@]}"
   if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     printf 'version_code=%s\nversion_name=%s\n' "$VERSION_CODE" "$VERSION_NAME" >> "$GITHUB_OUTPUT"
