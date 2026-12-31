@@ -2177,10 +2177,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     await antigravity.close(sid)
             elif backend == "codex":
                 model = await codex.model(model, effort)
-            elif model not in EFFORTS:
-                raise ApiError("model_not_available", 404)
-            elif effort is not None and effort not in EFFORTS[model]:
-                raise ApiError("unsupported_reasoning_effort", 422)
+            else:
+                await check_claude_model(who, model, effort)
+        if body.default_backend == "claude":
+            await check_claude_model(who, body.default_model, body.default_reasoning_effort)
         async with db.tx():
             if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],)):
                 raise ApiError("invalid_api_key", 401)
@@ -2370,14 +2370,17 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         else:
             return None
         usages = []
+        models = []
         for entry in rows:
             try:
-                usages.append(json.loads(entry["usage"]))
+                usage = json.loads(entry["usage"])
+                usages.append(usage)
+                models.append((usage or {}).get("actual_model") or entry["model"])
             except (TypeError, ValueError):
                 pass
         totals = usage_meter.request_totals(usages)
         if totals:
-            return {"token_totals": totals, "token_details": usage_meter.request_details(usages, [r["model"] for r in rows])}
+            return {"token_totals": totals, "token_details": usage_meter.request_details(usages, models)}
 
     async def session_row(owner, session_id):
         result = await db.one(
@@ -2567,7 +2570,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 item.update(summary)
         elif totals := usage_meter.request_totals([item["usage"]]):
             item["token_totals"] = totals
-            item["token_details"] = usage_meter.request_details([item["usage"]], [metric["model"]])
+            item["token_details"] = usage_meter.request_details(
+                [item["usage"]], [item["usage"].get("actual_model") or metric["model"]])
         return item
 
     async def busy(session_id):
@@ -2804,8 +2808,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 )
             catalog.append(item)
         if who["claude_access"] and not details:
-            catalog.extend({"id": "claude-"+name, "object": "model", "created": 0, "owned_by": "anthropic"}
-                           for name in claude_models)
+            available = await claude_catalog(who)
+            catalog.extend({"id": entry["id"], "object": "model", "created": 0, "owned_by": "anthropic"}
+                           for entry in available["data"])
         return {"object": "list", "data": catalog}
 
     @app.post("/v1/tts", response_class=Response, responses={200: {"content": {"audio/mpeg": {
@@ -2841,16 +2846,33 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("tts_empty_audio", 502, "TTS returned empty audio")
         return Response(bytes(audio), media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
 
-    from .claude_chat import EFFORTS
-    claude_models = {"sonnet": "Sonnet", "opus": "Opus", "haiku": "Haiku"}
+    from .claude_models import LEGACY, VERSION as CLAUDE_VERSION
 
     @app.get("/v1/claude/models")
     async def claude_catalog(who=Owner):
         require_backend(who, "claude")
-        status = await service.backends.status("claude", owner=who["owner_id"])
-        return {"data": [{"id": key, "name": name, "default": key == "sonnet",
-                          "reasoning_efforts": EFFORTS[key], "image_input": True}
-                         for key, name in claude_models.items()], **status}
+        try:
+            return await service.backends.resolve("claude").models(who["owner_id"])
+        except BackendError as exc:
+            return {"ready": False, "reason": exc.code, "data": []}
+
+    async def check_claude_model(who, model, effort):
+        require_backend(who, "claude")
+        if model in LEGACY:
+            # Older API clients and saved conversations can still send an alias.
+            levels = LEGACY[model]
+        else:
+            if not model or not CLAUDE_VERSION.fullmatch(model):
+                raise ApiError("model_not_available", 404)
+            catalog = await claude_catalog(who)
+            if not catalog["ready"]:
+                raise ApiError(catalog["reason"] or "claude_models_unavailable", 503)
+            entry = next((m for m in catalog["data"] if m["id"] == model), None)
+            if not entry:
+                raise ApiError("model_not_available", 404)
+            levels = entry["reasoning_efforts"]
+        if effort and effort not in levels:
+            raise ApiError("unsupported_reasoning_effort", 422)
 
     @app.get("/v1/antigravity/models")
     async def antigravity_models(details: bool = False, who=Owner):
@@ -2873,10 +2895,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         require_backend(who, body.backend)
         if body.backend == "claude":
             model = "sonnet" if body.model in ("claude", "codex") else body.model
-            if model not in claude_models:
-                raise ApiError("model_not_available", 404)
-            if body.reasoning_effort and body.reasoning_effort not in EFFORTS[model]:
-                raise ApiError("unsupported_reasoning_effort", 422)
+            await check_claude_model(who, model, body.reasoning_effort)
             yield model, None, body.reasoning_effort
             return
         if body.backend == "codex":
@@ -4437,7 +4456,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     @app.post("/v1/chat/completions")
     async def completion(request: Request, body: Completion, who=Owner):
-        provider = "claude" if body.model in {"claude-"+alias for alias in claude_models} else "codex"
+        provider = "claude" if body.model.startswith("claude-") else "codex"
         require_backend(who, provider)
         roles = [message.role for message in body.messages]
         if roles not in (["user"], ["system", "user"], ["developer", "user"]):
@@ -4448,7 +4467,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         async with db.lock:
             tid = await previous(owner, idem)
         if not tid:
-            model = body.model.removeprefix("claude-") if provider == "claude" else await codex.model(body.model)
+            if provider == "claude":
+                alias = body.model.removeprefix("claude-")
+                model = alias if alias in LEGACY else body.model
+                await check_claude_model(who, model, None)
+            else:
+                model = await codex.model(body.model)
             spec = Create(backend=provider, model=model, instructions=body.messages[0].content if len(roles) == 2 else None)
             async with db.tx():
                 tid = await previous(owner, idem)

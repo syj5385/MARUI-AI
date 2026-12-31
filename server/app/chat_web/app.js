@@ -79,6 +79,7 @@ const errors = {
   clarification_outdated: "이미 이어진 대화입니다. 최신 메시지를 확인해 주세요.",
   invalid_api_key: "Gateway 키를 확인하세요.",
   claude_access_required: "이 키에 Claude Code 권한이 없습니다.",
+  claude_models_unavailable: "Claude 모델 목록을 불러올 수 없습니다. 로그인과 연결을 확인한 뒤 새로고침하세요.",
   claude_login_required: "Claude Code 로그인이 필요합니다. 키 관리 → 키 수정에서 로그인 명령을 확인하세요.",
   claude_request_failed: "Claude 요청에 실패했습니다. Claude 로그인 상태와 사용 한도, 모델 접근 권한을 확인하세요.",
   claude_unavailable: "Claude Code 컨테이너에 연결할 수 없습니다.",
@@ -1766,7 +1767,7 @@ function renderDetails() {
   el("info-channel-type").textContent = "일반 대화";
   el("info-status").textContent = selected ? statuses[selected.status] || selected.status : "새 대화";
   el("info-backend").textContent = selected ? names[selected.backend] : "—";
-  el("info-model").textContent = selected?.model || "—";
+  el("info-model").textContent = (selected?.backend === "claude" && usage?.actual_model) || selected?.model || "—";
   const reason = agentOptions.find((entry) => entry.category === "reasoning")?.current_value || selected?.reasoning_effort;
   el("info-reasoning").textContent = selected ? levels[reason] || reason || "기본값" : "—";
   if (el("info-id").textContent !== (selected?.session_id || "—")) hideSchedules();
@@ -4214,8 +4215,8 @@ async function connect(splitSession) {
   const catalogs = Promise.allSettled(permitted.map(async (backend) => {
     if (backend === "claude") {
       const catalog = await api("/v1/claude/models");
-      return catalog.data.map(entry => ({...entry, backend, reasoning: entry.reasoning_efforts || [], imageInput: entry.image_input === true,
-        unavailable: catalog.ready ? null : catalog.reason}));
+      if (!catalog.ready) throw {code: catalog.reason || "claude_models_unavailable"};
+      return catalog.data.map(entry => ({...entry, backend, reasoning: entry.reasoning_efforts || [], imageInput: entry.image_input === true}));
     }
     if (backend === "codex") {
       const catalog = (await api("/v1/models?details=true")).data;
@@ -4896,7 +4897,7 @@ function bindTokenDetails(article, text, summary, head, tokens, turn) {
   }
   const cache = info?.total?.cached_input_tokens;
   const rate = valid(cache) && totals.input_tokens ? (100*cache/totals.input_tokens).toFixed(1)+"%" : "미집계";
-  box.replaceChildren(node("strong","","토큰 사용량"),node("div","","모델  " + (info?.models?.join(", ") || selected?.model || "미집계")),table,
+  box.replaceChildren(node("strong","","토큰 사용량"),node("div","","모델  " + (info?.models?.join(", ") || turn.usage?.actual_model || selected?.model || "미집계")),table,
     node("div","","전체 입력 " + tokenCount(totals.input_tokens) + " · 캐시 적중률 " + rate),
     node("div","","전체 출력 " + tokenCount(totals.output_tokens) + " · 총 토큰 " + tokenCount(totals.input_tokens + totals.output_tokens)),
     node("small","","캐시는 입력에, 추론은 출력에 포함됩니다."));
@@ -7452,10 +7453,11 @@ function modelPreference(channel, automatic) {
         select.add(new Option(names[item.backend] + " · " + item.name, item.backend + ":" + item.id));
       }
       const value = state[model] ? state[backend] + ":" + state[model] : "";
-      if (value && !models.some(item => item.backend + ":" + item.id === value)) {
+      if (value && state[backend] !== "claude" && !models.some(item => item.backend + ":" + item.id === value)) {
         select.add(new Option((names[state[backend]] || state[backend]) + " · " + state[model], value));
       }
       select.value = value;
+      if (select.selectedIndex < 0) select.value = "";
       select.disabled = !models.length && !value;
       renderEffort(state[effort]);
     },

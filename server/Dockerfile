@@ -83,7 +83,7 @@ RUN groupadd --gid 10447 gateway && useradd --uid 10447 --gid gateway gateway \
     && install -d -m 0700 -o gateway -g gateway /state/claude /run/marui-claude \
     && install -d -m 0555 /workspace
 ENV HOME=/state/claude CLAUDE_CONFIG_DIR=/state/claude/.claude CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-COPY app/claude_mcp.py /app/claude_mcp.py
+COPY app/claude_mcp.py app/claude_models.py /app/
 COPY --chmod=0755 app/claude_worker.py /app/claude_worker.py
 RUN ln -s /app/claude_worker.py /usr/local/bin/marui-claude
 WORKDIR /workspace

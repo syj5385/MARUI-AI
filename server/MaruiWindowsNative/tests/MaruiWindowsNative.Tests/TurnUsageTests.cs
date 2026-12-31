@@ -7,6 +7,13 @@ namespace MaruiWindowsNative.Tests;
 public class TurnUsageTests
 {
     [Fact]
+    public void ClaudeVersionInUsage()
+    {
+        var turn = Obj("usage", Obj("actual_model", "claude-opus-4-6"));
+        Assert.Contains("claude-opus-4-6", TurnUsage.Details(turn));
+    }
+
+    [Fact]
     public void TotalOverridesUsageAndIncludesCacheAndReasoningOnlyOnce()
     {
         var part = Obj("input_tokens", 1000, "output_tokens", 55, "cached_input_tokens", 900,

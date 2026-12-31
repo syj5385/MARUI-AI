@@ -6,8 +6,6 @@ from .backend import BackendError
 from .general_instructions import general_session_message
 from .store import encoded
 
-EFFORTS = {"sonnet": ["low", "medium", "high"], "opus": ["low", "medium", "high", "max"], "haiku": []}
-
 
 async def check_grant(service, turn):
     async with service.db.lock:
@@ -127,7 +125,7 @@ async def generate(service, turn, inputs, instructions, tools, handler, signal, 
 
     client = service.backends.resolve("claude")
     selected = turn.get("schedule_model") or turn["model"]
-    effort = turn["reasoning_effort"] if turn["reasoning_effort"] in EFFORTS.get(selected, ()) else None
+    effort = turn["reasoning_effort"] if selected == turn["model"] else None
     result = await cancellable(client.prompt(
         owner=turn["owner_id"], session=turn["session_id"],
         kind="general",

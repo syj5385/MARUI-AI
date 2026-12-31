@@ -88,6 +88,9 @@ class Claude:
     async def status(self, owner=None):
         return await self.request({"op": "status", "owner": owner}, 6)
 
+    async def models(self, owner):
+        return await self.request({"op": "models", "owner": owner}, 18)
+
     async def prompt(self, *, owner, session, kind, instructions, text, resume=False,
                      model="sonnet", transient=False, on_delta=None, tools=None, on_tool=None,
                      effort=None, images=None, auxiliary=False):

@@ -131,8 +131,8 @@ async def save(db, session, spec, key=None):
     if spec.model and (spec.kind != "ai" or session["backend"] not in ("codex", "claude")):
         raise ValueError("별도 모델 지정은 Codex와 Claude AI 작업에서 지원합니다.")
     if spec.model and session["backend"] == "claude":
-        from .claude_chat import EFFORTS
-        if spec.model not in EFFORTS:
+        from .claude_models import valid
+        if not valid(spec.model):
             raise ValueError("Claude 모델을 선택하세요.")
     if session.get("archived"):
         raise ValueError("일반 대화에서만 예약할 수 있습니다.")

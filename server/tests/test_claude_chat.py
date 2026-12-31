@@ -13,7 +13,7 @@ from test_gateway import KEY, OTHER, server
 async def test_claude_chat(server):
     gateway = server.gateway
     mock = AsyncMock()
-    mock.status.return_value = {"ready": True}
+    mock.models.return_value = {"ready": True, "data": []}
     mock.request.return_value = {"windows": {}}
     calls = []
 
@@ -42,7 +42,7 @@ async def test_claude_chat(server):
     quota, = (await server.get("/v1/backend-usage", headers=browser)).json()["data"]
     assert quota["provider"] == "claude" and not quota["rows"]
     assert (await server.get("/v1/claude/models", headers=browser)).json()["ready"]
-    mock.status.assert_awaited_once_with(key["owner_id"])
+    mock.models.assert_awaited_once_with(key["owner_id"])
     assert (await server.post("/v1/sessions", headers=token, json={})).status_code == 403
     invalid = await server.post("/v1/sessions", headers=token, json={"backend":"claude","model":"--help"})
     assert invalid.status_code == 404
@@ -197,3 +197,91 @@ async def test_claude_history_summary_and_delete(server):
     assert count and history == await prior_messages(gateway,turn) and client.prompt.await_count == count
     assert (await server.delete("/v1/sessions/"+sid,headers=KEY)).is_success
     assert not await gateway.db.one("SELECT 1 FROM claude_summaries WHERE session_id=?", (sid,))
+
+
+def test_versioned_catalog():
+    from app.claude_models import normalize
+    from app.claude_worker import arguments
+    rows = normalize([
+        {"value": "default", "resolvedModel": "claude-opus-4-8[1m]"},
+        {"value": "opus", "resolvedModel": "claude-opus-4-8[1m]", "supportedEffortLevels": ["xhigh"]},
+        {"value": "claude-opus-4-6"}, {"value": "sonnet"}, {"value": "--help"},
+        {"id": "claude-haiku-4-5-20251001"}, {"id": "claude-sonnet-5"},
+    ])
+    assert [m["name"] for m in rows] == ["Opus 4.8 (1M)", "Opus 4.6", "Haiku 4.5", "Sonnet 5"]
+    assert rows[0]["default"] and rows[0]["reasoning_efforts"] == ["xhigh"]
+    for row in rows:
+        args = arguments({"model": row["id"], "transient": True}, "sid", "file")
+        assert args[args.index("--model")+1] == row["id"]
+    with pytest.raises(ValueError):
+        arguments({"model": "--help", "transient": True}, "sid", "file")
+
+
+@pytest.mark.asyncio
+async def test_owner_model_selection(server):
+    from app.claude_models import normalize
+    gateway = server.gateway
+    async with gateway.db.tx():
+        await gateway.db.run("UPDATE clients SET codex_access=0,claude_access=1 WHERE owner_id='first'")
+        await gateway.db.run("UPDATE workspace_setup SET state='done' WHERE owner_id='first'")
+    client = AsyncMock()
+    gateway.backends.register("claude", "default", client)
+    ids = ["claude-opus-4-8", "claude-opus-4-6"]
+    client.models.return_value = {"ready": True, "data": normalize([{"id": m} for m in ids])}
+    assert [m["id"] for m in (await server.get("/v1/claude/models", headers=KEY)).json()["data"]] == ids
+    client.models.assert_awaited_once_with("first")
+    assert [m["id"] for m in (await server.get("/v1/models", headers=KEY)).json()["data"]] == ids
+    settings = {"default_backend":"claude", "default_model":ids[1]}
+    saved = await server.put("/v1/settings/general", headers=KEY, json=settings)
+    assert saved.json()["default_model"] == ids[1], saved.text
+    path = "/v1/sessions"
+    spec = {"backend":"claude","model":ids[1]}
+    invalid = await server.post(path, headers=KEY, json={**spec,"model":"claude-opus-9-9"})
+    assert invalid.status_code == 404
+    session = await server.post(path, headers=KEY, json=spec)
+    assert session.json()["model"] == ids[1], session.text
+    client.prompt.return_value = {"text":"hello", "usage":{"input_tokens":3,"output_tokens":2,
+                                                           "total_tokens":5,"actual_model":ids[1]}}
+    chat = path+"/"+session.json()["session_id"]+"/chat"
+    result = await server.post(chat,headers=KEY,json={"message":"hello"})
+    assert result.json()["usage"]["actual_model"] == ids[1], result.text
+    assert client.prompt.call_args.kwargs["model"] == ids[1]
+    result = await server.post("/v1/chat/completions",headers=KEY,json={
+        "model":ids[1],"messages":[{"role":"user","content":"hello"}]})
+    assert result.is_success and client.prompt.call_args.kwargs["model"] == ids[1], result.text
+    client.models.side_effect = BackendError("claude_unavailable")
+    failed = (await server.get("/v1/claude/models",headers=KEY)).json()
+    assert not failed["ready"] and not failed["data"]
+
+
+@pytest.mark.asyncio
+async def test_claude_worker_discovery_and_reporting(monkeypatch):
+    import json
+    from app import claude_worker as worker
+    from unittest.mock import Mock
+
+    profile = {"HOME": "/account/one"}
+    auth = AsyncMock(return_value=("cli", profile, None))
+    catalog = AsyncMock(return_value=[{"id":"claude-opus-4-6"}])
+    monkeypatch.setattr(worker, "auth_state", auth)
+    monkeypatch.setattr(worker, "cli_models", catalog)
+    request = {"op":"models", "owner":"one"}
+    result = await worker.dispatch(request, None, None)
+    assert result["ready"] and result["data"] == catalog.return_value
+    auth.assert_awaited_once_with("one")
+    catalog.assert_awaited_once_with(profile)
+    auth.return_value = (None, None, "claude_login_required")
+    assert not (await worker.dispatch(request, None, None))["data"]
+    assert catalog.await_count == 1
+
+    proc = Mock(stdin=AsyncMock(), stdout=asyncio.StreamReader(), wait=AsyncMock(return_value=0))
+    proc.stdin.write = proc.stdin.close = Mock()
+    for event in [
+        {"type":"assistant", "message":{"model":"claude-opus-4-6"}},
+        {"result":"done","usage":{"input_tokens":2,"output_tokens":3},
+         "modelUsage":{"claude-haiku-4-5":{}, "claude-opus-4-6":{}}},
+    ]:
+        proc.stdout.feed_data(json.dumps(event).encode() + b"\n")
+    proc.stdout.feed_eof()
+    result = await worker.consume(proc, "hi", None, "one")
+    assert result["usage"]["actual_model"] == "claude-opus-4-6"

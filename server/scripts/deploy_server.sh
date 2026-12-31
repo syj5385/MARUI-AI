@@ -277,7 +277,7 @@ elif [[ -n "$CHANGED_FILES_FILE" && -f "$CHANGED_FILES_FILE" ]]; then
         add_unique UP_SERVICES "gateway"
         add_unique RETAIN_SERVICES "gateway"
         ;;
-      server/app/claude_worker.py|server/app/claude_mcp.py)
+      server/app/claude_worker.py|server/app/claude_mcp.py|server/app/claude_models.py)
         add_unique BUILD_SERVICES "claude"
         add_unique UP_SERVICES "claude"
         add_unique RETAIN_SERVICES "claude"
