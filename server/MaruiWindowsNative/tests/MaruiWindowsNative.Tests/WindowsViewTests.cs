@@ -1356,6 +1356,8 @@ public class WindowsViewTests
                 .SelectMany(b => ((StackPanel)b.Content).Children.OfType<TextBlock>())
                 .Single(t => t.Text == DateTime.Today.Day.ToString());
             Assert.Equal(ink, ((SolidColorBrush)number.Foreground).Color);
+            var today = Find<Button>(calendar).Single(b => Equals(b.Content, "오늘"));
+            Assert.Equal(ThemeManager.ToBrush(theme.Current.ApprovalAction).Color, ((SolidColorBrush)today.Foreground).Color);
             Assert.Equal(Color.FromRgb(75,85,99),Track(filters[0],"Track"));
             Assert.Equal(Color.FromRgb(229,231,235),Track(filters[1],"Track"));
             Assert.Equal(Track(filters[setting.IsChecked == true ? 0 : 1],"Track"),Track(setting,"Rail"));

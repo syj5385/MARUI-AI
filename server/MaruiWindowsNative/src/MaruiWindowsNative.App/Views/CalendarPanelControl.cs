@@ -73,6 +73,7 @@ public sealed class CalendarPanelControl : Border
         var prevBtn = new Button { Content = "‹", Style = (Style)Application.Current.FindResource("PlainIconButtonStyle"), Width = 32, Height = 32 };
         var nextBtn = new Button { Content = "›", Style = (Style)Application.Current.FindResource("PlainIconButtonStyle"), Width = 32, Height = 32 };
         var todayBtn = new Button { Content = "오늘", Style = (Style)Application.Current.FindResource("PlainTextButtonStyle") };
+        todayBtn.SetResourceReference(Control.ForegroundProperty, "ApprovalActionBrush");
         _monthTitle = new TextBlock { FontWeight = FontWeights.Bold, FontSize = 14.5, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
 
         prevBtn.Click += (_, _) => { _currentMonth = _currentMonth.AddMonths(-1); _ = LoadMonthAsync(); };

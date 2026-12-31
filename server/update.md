@@ -6,7 +6,7 @@
 
 ### Windows switch and calendar colors
 
-- Common and settings switches share neutral tracks and knobs. Today and the selected calendar date use whichever of white and black gives higher contrast. Hover keeps the date fill intact.
+- Common and settings switches share neutral tracks and knobs. Today and the selected calendar date use whichever of white and black gives higher contrast. Hover keeps the date fill intact. The Today action also uses a readable accent against the calendar surface.
 - Contrast tests cover all eleven themes, custom accents and 256 gray levels. Synthetic WPF fixtures check both switch templates and highlighted dates. No model or tool changes.
 
 ### Windows answer selection and table wrapping
