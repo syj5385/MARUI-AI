@@ -27,6 +27,9 @@ public partial class ChatPaneControl : UserControl
     private readonly HashSet<string> _expandedOriginals = new(StringComparer.Ordinal);
     private readonly List<IDisposable> _disposableCards = new();
 
+    private readonly Dictionary<string, TurnProgress> _progress = new();
+    private readonly Dictionary<string, LiveProgress> _progressViews = new();
+    private readonly HashSet<string> _expandedHistory = new();
     private readonly Dictionary<string, MarkdownView> _liveAnswers = new();
     private readonly Dictionary<(string Turn, string Url, int Index), HtmlCardControl> _htmlCards = new();
     private readonly List<FrameworkElement> _sizedItems = new();
@@ -199,6 +202,8 @@ public partial class ChatPaneControl : UserControl
         _collapsedTopics.Clear();
         _turns.Clear();
         _workHistoryByTurn.Clear();
+        _progress.Clear();
+        _expandedHistory.Clear();
         _jobs.Clear();
         _currentSession = new JsonObject();
         _sending = false;
@@ -301,6 +306,8 @@ public partial class ChatPaneControl : UserControl
             _jobs.Clear();
             TranscriptHost.Children.Clear();
             _workHistoryByTurn.Clear();
+            _progress.Clear();
+            _expandedHistory.Clear();
             _queuedMessages.Clear();
             _failedDrafts.Clear();
             RenderQueue();
@@ -848,7 +855,8 @@ public partial class ChatPaneControl : UserControl
             // Follow-up turns under this topic
             foreach (var fu in group.FollowUps)
             {
-                answer.Children.Add(BuildFollowUpRequest(fu, followUpFiles));
+                if (fu["input"] is JsonObject)
+                    answer.Children.Add(BuildFollowUpRequest(fu, followUpFiles));
                 if (IntentTimelineGrouper.IsFailed(fu))
                     answer.Children.Add(BuildFailureBar(fu));
                 else
@@ -909,8 +917,8 @@ public partial class ChatPaneControl : UserControl
         if (links != null) followUpFiles.Add(links);
         return new Border
         {
-            BorderBrush = Brushes.Black, BorderThickness = new Thickness(2, 0, 0, 0),
-            Padding = new Thickness(8, 0, 10, 4), Margin = new Thickness(0, 8, 0, 8), Child = body
+            BorderBrush = ThemeManager.ToBrush(t.Primary), BorderThickness = new Thickness(3, 0, 0, 0),
+            Padding = new Thickness(8, 0, 11, 4), Margin = new Thickness(0, 8, 0, 8), Child = body
         };
     }
 
@@ -1031,7 +1039,10 @@ public partial class ChatPaneControl : UserControl
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center
         });
-        return dock;
+        var failed = new StackPanel();
+        failed.Children.Add(AssistantHeader());
+        failed.Children.Add(dock);
+        return failed;
     }
 
     private void DismissFailedTurn(string turnId)
@@ -1242,6 +1253,32 @@ public partial class ChatPaneControl : UserControl
         return wrap;
     }
 
+    private StackPanel AssistantHeader()
+    {
+        var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0,6,0,8) };
+        brand.Children.Add(new System.Windows.Shapes.Rectangle
+        {
+            Width = 28, Height = 20, Margin = new Thickness(0,0,8,0),
+            Fill = ThemeManager.ToBrush(_app.Theme.Current.TextMain),
+            OpacityMask = (Brush)FindResource("CatMask")
+        });
+        brand.Children.Add(new TextBlock { Text = "마루이", VerticalAlignment = VerticalAlignment.Center,
+            FontSize = _app.Prefs.FontSize * .94, Foreground = ThemeManager.ToBrush(_app.Theme.Current.TextMain) });
+        return brand;
+    }
+
+    private TurnProgress ProgressFor(JsonObject turn)
+    {
+        var id = Str(turn,"turn_id");
+        if (!_progress.TryGetValue(id, out var state))
+        {
+            _progress[id] = state = new TurnProgress(turn);
+            var report = Rows(turn,"reports").FirstOrDefault(r => Bool(r,"active"));
+            if (report != null) state.Report(report);
+        }
+        return state;
+    }
+
     private UIElement BuildAssistantArea(JsonObject turn, double maxWidth, bool isFollowUp)
     {
         var t = _app.Theme.Current;
@@ -1252,6 +1289,7 @@ public partial class ChatPaneControl : UserControl
             Margin = new Thickness(0, 2, 0, 4)
         };
 
+        stack.Children.Add(AssistantHeader());
         // Only embedded cards use the configurable width percentage.
         var cards = new StackPanel();
         _sizedItems.Add(cards);
@@ -1277,15 +1315,8 @@ public partial class ChatPaneControl : UserControl
             var summaryRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
             if (running)
             {
-                summaryRow.Children.Add(new TextBlock
-                {
-                    Text = "작업 진행 중…",
-                    Foreground = ThemeManager.ToBrush(t.Primary),
-                    FontWeight = FontWeights.SemiBold,
-                    FontSize = Math.Max(11.5, _app.Prefs.FontSize * 0.84),
-                    Margin = new Thickness(0, 0, 10, 0),
-                    VerticalAlignment = VerticalAlignment.Center
-                });
+                var state = ProgressFor(turn);
+                state.Observe(turn);
                 var cancelBtn = new Button
                 {
                     Content = "중지",
@@ -1296,10 +1327,21 @@ public partial class ChatPaneControl : UserControl
                 };
                 cancelBtn.Click += async (_, _) =>
                 {
-                    try { await _app.Gateway.PostAsync($"{GatewayClient.SessionsPath}/{CurrentSessionId}/turns/{tid}/cancel"); }
-                    catch { }
+                    cancelBtn.IsEnabled = false;
+                    try
+                    {
+                        await _app.Gateway.PostAsync($"{GatewayClient.SessionsPath}/{CurrentSessionId}/turns/{tid}/cancel");
+                        state.Stage("cancel");
+                        if (_progressViews.TryGetValue(tid, out var active)) active.Update();
+                    }
+                    catch (Exception ex) { cancelBtn.IsEnabled = true; NoticeRequested?.Invoke(ex.Message); }
                 };
-                summaryRow.Children.Add(cancelBtn);
+                var indicator = new LiveProgress(state,cancelBtn);
+                _progressViews[tid] = indicator;
+                stack.Children.Add(indicator);
+                var activeJobs = new StackPanel();
+                AddJobs(activeJobs,turn);
+                stack.Children.Add(activeJobs);
             }
             else if (workItems.Count > 0 && tokenSummary.Length == 0)
             {
@@ -1318,7 +1360,7 @@ public partial class ChatPaneControl : UserControl
             {
                 historyBox = new StackPanel
                 {
-                    Visibility = Visibility.Collapsed,
+                    Visibility = _expandedHistory.Contains(tid) ? Visibility.Visible : Visibility.Collapsed,
                     Margin = new Thickness(6, 2, 0, 6)
                 };
                 foreach (var entry in workItems)
@@ -1341,7 +1383,8 @@ public partial class ChatPaneControl : UserControl
                 };
                 historyToggle.Click += (_, _) =>
                 {
-                    historyBox.Visibility = historyBox.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+                    if (!_expandedHistory.Add(tid)) _expandedHistory.Remove(tid);
+                    historyBox.Visibility = _expandedHistory.Contains(tid) ? Visibility.Visible : Visibility.Collapsed;
                 };
                 summaryRow.Children.Add(historyToggle);
             }
@@ -1401,7 +1444,13 @@ public partial class ChatPaneControl : UserControl
         {
             var previewKind = Str(art, "preview");
             if (previewKind == "interactive" && !Bool(art, "inline"))
-                cards.Children.Add(new ArtifactActions(_app.Gateway, _app.Theme, Str(art, "url")));
+            {
+                var sid = CurrentSessionId;
+                var gateway = _app.Gateway;
+                cards.Children.Add(new ArtifactActions(gateway, _app.Theme, Str(art, "url"),
+                    () => sid == CurrentSessionId && gateway == _app.Gateway
+                        ? OpenSessionAsync(sid) : Task.CompletedTask));
+            }
             if (previewKind is "html" or "ui" || (previewKind == "interactive" && Bool(art, "preview_has_html")))
             {
                 var key = (tid, Str(art, "url"), cardIndex++);
@@ -1452,7 +1501,7 @@ public partial class ChatPaneControl : UserControl
         {
             cards.Children.Add(new ClarificationControl(
                 _app.Theme, clar,
-                reply => _ = SendMessageAsync(reply, intentParent: null, replyToClarification: tid)));
+                reply => _ = SendMessageAsync(reply, intentParent: TopicMode ? Str(turn, "intent_parent", tid) : null, replyToClarification: tid)));
         }
 
         // Schedule cards
@@ -1708,8 +1757,23 @@ public partial class ChatPaneControl : UserControl
             if (token.IsCancellationRequested || i < 0 || gateway != _app.Gateway) return false;
             if (Str(latest, "turn_id") != turnId) throw new IOException("응답 ID가 일치하지 않습니다.");
             latest["input"] ??= _turns[i]["input"]?.DeepClone();
+            latest["intent_parent"] ??= _turns[i]["intent_parent"]?.DeepClone();
             bool follow = AtEnd;
+            latest["created_at"] ??= _turns[i]["created_at"]?.DeepClone();
             _turns[i] = latest;
+            if (!IsRunning(latest))
+            {
+                _progress.Remove(turnId);
+                if (latest["work_history"] != null) _workHistoryByTurn.Remove(turnId);
+                _jobs.RemoveAll(j=>Str(j,"turn_id")==turnId && Bool(j,"_live"));
+            }
+            else
+            {
+                var state = ProgressFor(latest);
+                state.Observe(latest);
+                var report = Rows(latest,"reports").FirstOrDefault(r=>Bool(r,"active"));
+                if (report != null) state.Report(report);
+            }
             RefreshView();
             if (follow) ScrollToBottom();
             if (!IsRunning(latest)) SessionsListRefreshRequested?.Invoke();
@@ -1722,7 +1786,27 @@ public partial class ChatPaneControl : UserControl
             cursor = Math.Max(cursor, sequence);
             if (ConversationData.Terminal(type)) return false;
             var data = ParseObject(raw);
+            var state = ProgressFor(_turns[Index()]);
+            if (type == "turn.progress") state.Stage(Str(data, "stage"), Bool(data,"secure_input"));
+            else if (type == "turn.report") state.Report(Child(data, "report"));
+            else if (type == "work.jobs")
+            {
+                _jobs.RemoveAll(j => Str(j,"turn_id")==turnId && LiveJob(j));
+                foreach (var job in Rows(data,"jobs").Where(LiveJob))
+                {
+                    job["turn_id"] = turnId;
+                    job["_live"] = true;
+                    _jobs.Add(job);
+                }
+                if (_liveJobViews.TryGetValue(turnId, out var jobs))
+                {
+                    jobs.Children.Clear();
+                    AddJobs(jobs, _turns[Index()]);
+                }
+            }
             var chunk = ConversationData.Delta(type, data);
+            if (chunk.Length > 0) state.Writing();
+            if (_progressViews.TryGetValue(turnId, out var indicator)) indicator.Update();
             if (chunk.Length > 0)
             {
                 partial.Append(chunk);
@@ -1732,8 +1816,7 @@ public partial class ChatPaneControl : UserControl
             }
             else if (type == "work.history")
             {
-                _workHistoryByTurn[turnId] = Rows(data, "items")
-                    .Select(r => Str(r, "summary", Str(r, "title", Str(r, "label")))).Where(s => s.Length > 0).ToList();
+                _workHistoryByTurn[turnId] = ExtractStoredWorkHistory(Obj("work_history",data.DeepClone()));
                 RefreshView();
             }
             else if (type == "turn.intent" && data["intent_chip"] is JsonObject chip)
@@ -2274,7 +2357,7 @@ public partial class ChatPaneControl : UserControl
         foreach (var item in turn["work_history"] is JsonObject history ? Rows(history, "items") : Rows(turn, "work_history"))
         {
             var summary = Str(item, "summary", Str(item, "title", Str(item, "label")));
-            if (!string.IsNullOrEmpty(summary)) list.Add(summary);
+            if (!string.IsNullOrEmpty(summary)) list.Add(summary + (Str(item,"status") is { Length: >0 } status ? " · " + status : ""));
         }
         return list;
     }
@@ -2318,6 +2401,8 @@ public partial class ChatPaneControl : UserControl
     private void DisposeCards(bool keepHtml = false)
     {
         _liveAnswers.Clear();
+        _progressViews.Clear();
+        _liveJobViews.Clear();
         _sizedItems.Clear();
         _headers.Clear();
         if (!keepHtml)

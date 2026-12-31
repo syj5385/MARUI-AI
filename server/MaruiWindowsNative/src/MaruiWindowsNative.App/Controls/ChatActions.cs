@@ -31,6 +31,47 @@ public partial class ChatPaneControl
         catch (Exception ex) { NoticeRequested?.Invoke("저장 실패: " + ex.Message); }
     }
 
+    private readonly Dictionary<string, StackPanel> _liveJobViews = new();
+    private static bool LiveJob(JsonObject job) => !Bool(job,"background") && !Bool(job,"question_pending")
+        && job["question"] == null && Str(job,"status") is "queued" or "running" or "preparing" or "ready";
+
+    private void AddJobs(StackPanel host, JsonObject turn)
+    {
+        string tid = Str(turn,"turn_id"), sid = CurrentSessionId;
+        _liveJobViews[tid] = host;
+        var gateway = _app.Gateway;
+        foreach (var job in _jobs.Where(j => Str(j,"turn_id")==tid && LiveJob(j)))
+        {
+            var id = Str(job,"job_id");
+            string status = Str(job, "status") switch
+            {
+                "queued" => "대기 중", "running" => "실행 중", "preparing" => "환경 준비 중", _ => "실행 준비 완료"
+            };
+            var report = Child(job,"progress");
+            if (Str(report,"current").Length != 0) status = TurnProgress.Describe(report);
+            if (Bool(job,"cancel")) status = "취소 요청 중";
+            var row = new DockPanel();
+            var cancel = MaruiDialog.Button("실행 취소", () => {});
+            cancel.IsEnabled = !Bool(job,"cancel") && id.Length > 0;
+            cancel.Click += async (_,_) =>
+            {
+                if (CurrentSessionId != sid || gateway != _app.Gateway) return;
+                cancel.IsEnabled = false;
+                try
+                {
+                    await gateway.PostAsync($"{GatewayClient.SessionsPath}/{sid}/tool-jobs/{Uri.EscapeDataString(id)}/cancel");
+                    cancel.Content = "취소 요청 중";
+                }
+                catch (Exception ex) { cancel.IsEnabled = true; NoticeRequested?.Invoke(ex.Message); }
+            };
+            DockPanel.SetDock(cancel,Dock.Right);
+            row.Children.Add(cancel);
+            row.Children.Add(new TextBlock { Text=Str(job,"name")+" · "+status, TextWrapping=TextWrapping.Wrap,
+                Foreground=ThemeManager.ToBrush(_app.Theme.Current.TextMuted), VerticalAlignment=VerticalAlignment.Center });
+            host.Children.Add(row);
+        }
+    }
+
     private void AddTurnActions(Panel host, JsonObject turn)
     {
         string sid = CurrentSessionId, tid = Str(turn, "turn_id");
@@ -82,6 +123,7 @@ public partial class ChatPaneControl
         if (turn["job"] is JsonObject direct && !jobs.Any(j => Str(j, "job_id") == Str(direct, "job_id"))) jobs.Add(direct);
         foreach (var job in jobs)
         {
+            if (IsRunning(turn) && LiveJob(job) && _jobs.Contains(job)) continue;
             var path = session + "/tool-jobs/" + Str(job, "job_id");
             var row = new WrapPanel();
             row.Children.Add(new TextBlock { Text = Str(job, "name") + " · " + Str(job, "waiting", Str(job, "status")),

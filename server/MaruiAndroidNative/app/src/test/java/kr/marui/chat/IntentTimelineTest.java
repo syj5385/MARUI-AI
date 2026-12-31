@@ -108,8 +108,9 @@ public class IntentTimelineTest {
             assertTrue(question.getBackground() instanceof android.graphics.drawable.LayerDrawable);
             android.graphics.drawable.LayerDrawable marker =
                     (android.graphics.drawable.LayerDrawable) question.getBackground();
-            assertEquals(android.graphics.Color.BLACK,
+            assertEquals(a.theme.primary,
                     ((android.graphics.drawable.ColorDrawable) marker.getDrawable(0)).getColor());
+            assertEquals(a.theme.dp(3),marker.getLayerWidth(0));
             assertEquals(follow.getWidth(), question.getWidth());
             assertEquals(question.getPaddingLeft(), question.getPaddingRight());
             int inset = card.getLeft();
@@ -337,6 +338,13 @@ public class IntentTimelineTest {
             assertEquals(0, ((android.view.ViewGroup.MarginLayoutParams)row.getLayoutParams()).bottomMargin);
             tr.onBindViewHolder(cell,0);
             assertNotNull(Transcript.childRow(row,"follow"));
+            tr.upsert(obj("turn_id","resume","intent_parent","root","status","queued"),false);
+            tr.upsert(obj("turn_id","resume","status","completed","message",obj("content","연결 후 응답")),false);
+            tr.onBindViewHolder(cell,0);
+            View resumed = Transcript.childRow(row,"resume");
+            assertNotNull(resumed);
+            assertEquals(View.GONE,resumed.findViewById(R.id.user).getVisibility());
+            assertTrue(tr.lastVisible(0));
             assertNotNull(row.rail);
             assertEquals(a.theme.dp(20), c.list.getPaddingLeft()+a.theme.dp(IntentTimeline.AXIS_DP));
             a.account.edit().remove("dismissed:middle").apply();

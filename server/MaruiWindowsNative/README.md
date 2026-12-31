@@ -1,5 +1,7 @@
 # 마루이 · Windows 네이티브 채팅 (`MaruiWindowsNative`)
 
+Timeline follow-up questions use a theme-colored line. After secure input, the answer continues under the same topic without an extra user question. Clarification replies stay in that topic. Windows shows the Marui icon and name, animated dots, elapsed time and the current step until the run finishes.
+
 > © 2026 마루랑 루이. All rights reserved. · Developed by 송영준 (Yeongjun Song)
 
 `server/MaruiAndroidNative` (`v1.1.0`)의 UI/UX, 화이트 테마 11종, 의도 칩, 시각화 카드 및 Gateway API 계약을 Windows 데스크톱 환경에 맞춰 독립 구현한 C# · .NET 8 · WPF 네이티브 애플리케이션입니다.

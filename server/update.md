@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Timeline continuations and live progress
+
+- Web, Android and Windows keep secure input continuations under the original topic. The Gateway resolves earlier card and plan links on read, including existing history. Clarification replies retain the topic and follow-up requests have a thicker accent line.
+- Windows shows the Marui header, animated activity dots, elapsed time and one current stage. Live controls disappear on completion. The UI re-reads the session after secure delivery without retrying credentials.
+- Synthetic tests cover permanent and temporary inputs, plan cards, history, pending runs and thread rendering. No changes to model instructions, permissions or secret storage. Physical devices and production credentials were not used.
+
 ### Settings, conversation layout and shared improvements
 
 - Web, native Android and Windows use 개인화 Rule and compact vault cards. Skills and SDK functions share grouped lists with row dividers. The improvement board shows titles and lets any authenticated key edit or delete a shared entry. Existing content is preserved with a generated title.

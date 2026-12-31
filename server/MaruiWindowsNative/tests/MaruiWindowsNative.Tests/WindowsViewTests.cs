@@ -137,13 +137,39 @@ public class WindowsViewTests
                        "token_details":{"total":{"input_tokens":1000,"cached_input_tokens":900,"output_tokens":55},
                          "main":{"input_tokens":1000,"cached_input_tokens":900,"output_tokens":55,"model_calls":1,"reasoning_output_tokens":5},"models":["Luna"]}},
                       {"turn_id":"reply","intent_parent":"root","status":"completed","created_at":"2026-12-28T15:15:00Z",
-                       "input":{"content":"회의 장소와 준비물도 알려줘."},"message":{"content":"회의실에서 진행합니다. 노트북을 준비하세요."}}
+                       "input":{"content":"회의 장소와 준비물도 알려줘."},"message":{"content":"회의실에서 진행합니다. 노트북을 준비하세요."}},
+                      {"turn_id":"resume","intent_parent":"root","status":"completed","input":null,
+                       "message":{"content":"연결 후 응답"}}
                     ]}
                     """,
                 "/v1/sessions/demo" => """{"session_id":"demo","pending_turns":[{"turn_id":"live","status":"running","input":{"content":"새 질문"}}]}""",
                 "/v1/sessions/demo/tool-jobs" => """{"jobs":[{"job_id":"job1","turn_id":"old","status":"completed","name":"데이터 집계","result":"완료"}]}""",
                 "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","created_at":"2026-01-01T00:00:00Z","completed_at":"2026-01-01T00:01:00Z","intent_chip":{"title":"저장된 요청","keywords":["오늘","일정"]},"status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문","attachments":[{"name":"사진.jpg","kind":"image","url":"/photo"},{"name":"문서.pdf","kind":"file","url":"/pdf"}]}}]}""",
-                "/v1/sessions/demo/turns/live/events" => "id: 1\nevent: message.delta\ndata: {\"delta\":\"생성 중\"}\n\nid: 2\nevent: turn.completed\ndata: {}\n\n",
+                "/v1/sessions/demo/turns/live/events" => """
+                    id: 1
+                    event: message.delta
+                    data: {"delta":"생성 중"}
+
+                    id: 2
+                    event: turn.report
+                    data: {"report":{"current":"이전 단계"}}
+
+                    id: 3
+                    event: turn.progress
+                    data: {"stage":"tool_returned"}
+
+                    event: work.history
+                    data: {"revision":1,"items":[{"label":"예제 작업","status":"호출 완료"}]}
+
+                    event: work.jobs
+                    data: {"jobs":[{"name":"예제 도구","job_id":"demo-tool","status":"running"}]}
+
+                    id: 4
+                    event: turn.completed
+                    data: {}
+
+
+                    """,
                 _ => throw new InvalidOperationException(request.RequestUri.AbsolutePath)
             };
             if (request.RequestUri.AbsolutePath == "/v1/sessions/automation/overview")
@@ -312,6 +338,14 @@ public class WindowsViewTests
             Assert.True(load.IsCompletedSuccessfully);
             Assert.Contains(Find<RichTextBox>(chat), r =>
                 new TextRange(r.Document.ContentStart, r.Document.ContentEnd).Text.Trim() == "생성 중");
+            var live = Assert.Single(Find<LiveProgress>(chat));
+            Assert.Contains(Find<TextBlock>(chat),b=>b.Text=="마루이");
+            Assert.Equal(3,Find<System.Windows.Shapes.Ellipse>(live).Count());
+            Assert.Contains(Find<TextBlock>(live),b=>b.Text=="도구 호출 후 모델 응답 대기 중");
+            Assert.DoesNotContain(Find<TextBlock>(live),b=>b.Text=="이전 단계");
+            Assert.Contains(Find<TextBlock>(chat),b=>b.Text=="예제 도구 · 실행 중");
+            Assert.Contains(Find<Button>(chat),b=>Equals(b.Content,"실행 취소"));
+            Snapshot(panel, "live-progress");
             handler.Final.SetResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("""{"turn_id":"live","status":"completed","message":{"content":"완료된 답변"}}""")
@@ -322,6 +356,8 @@ public class WindowsViewTests
                 prefs.SetGlobal("marui-chat-style", mode);
                 chat.RefreshView();
                 Flush();
+                Assert.Empty(Find<LiveProgress>(chat));
+                Assert.DoesNotContain(Find<TextBlock>(chat),b=>b.Text=="예제 도구 · 실행 중");
                 var answers = Find<RichTextBox>(chat).Where(r => r.IsVisible && r.ActualHeight > 0)
                     .Select(r => new TextRange(r.Document.ContentStart, r.Document.ContentEnd).Text.Trim()).ToList();
                 Assert.Contains(Find<Button>(chat), b => Equals(b.Content, "결과 보기"));
@@ -477,10 +513,14 @@ public class WindowsViewTests
             var question = Find<TextBox>(thread).Single(b => b.Text == "회의 장소와 준비물도 알려줘.");
             var request = Assert.IsType<StackPanel>(question.Parent);
             var rail = Assert.IsType<Border>(request.Parent);
+            var threadAnswers = Assert.IsType<StackPanel>(rail.Parent);
+            Assert.Single(threadAnswers.Children.OfType<Border>(), b => b.BorderThickness.Left == 3);
+            Assert.True(threadAnswers.Children.IndexOf(rail) + 2 < threadAnswers.Children.Count - 1);
             Assert.True(question.IsVisible && question.IsReadOnly && question.ActualHeight > 0);
             Assert.Equal(FontWeights.Bold, question.FontWeight);
             Assert.Equal((double)prefs.CardFontSize, question.FontSize);
-            Assert.Equal(2d, rail.BorderThickness.Left);
+            Assert.Equal(3d, rail.BorderThickness.Left);
+            Assert.Equal(((SolidColorBrush)app.Resources["PrimaryBrush"]).Color, ((SolidColorBrush)rail.BorderBrush).Color);
             Assert.Equal(rail.Padding.Left + rail.BorderThickness.Left, rail.Padding.Right);
             var author = Find<TextBlock>(request).Single(t => t.Text == "나");
             Assert.True(question.TranslatePoint(new Point(), request).Y > author.TranslatePoint(new Point(), request).Y);

@@ -2147,7 +2147,7 @@ function appendInteractiveControls(entry, file, frame) {
       const sid = selected.session_id;
       if (activeTurnsFor(sid).some(t => t.turnId === receipt.resume_turn)) return;
       const textEl = appendMessage("assistant", "");
-      void startBackgroundTurn(sid, receipt.resume_turn, "queued", null, {textEl});
+      void startBackgroundTurn(sid, receipt.resume_turn, "queued", null, {textEl, parent:receipt.intent_parent});
     }
     const scope=dest.temporary;
     box.append(node("p","secure-destination",dest.name+" · "+dest.target));
@@ -3158,7 +3158,8 @@ function showClarification(text, turn) {
     group.disabled = true;
     void run(async () => {
       try {
-        await sendMessage(reply, { clarificationTurn: turn.turn_id });
+        await sendMessage(reply, { clarificationTurn: turn.turn_id,
+          topicParent: intentTimeline.enabled(selected) ? turn.intent_parent || turn.turn_id : null });
       } finally {
         group.disabled = false;
       }
@@ -4076,7 +4077,7 @@ async function openSession(id) {
           textEl = appendMessage("assistant", "");
         }
         void startBackgroundTurn(session.session_id, pendingTurn.turn_id, pendingTurn.status,
-          pendingTurn.input || null, { userEl, textEl, createdAt: pendingTurn.created_at });
+          pendingTurn.input || null, { userEl, textEl, createdAt: pendingTurn.created_at, parent: pendingTurn.intent_parent });
       }
     }
     updateControls();
@@ -4873,7 +4874,7 @@ function attachTurn(state, textEl, userEl = null) {
   textEl.parentElement.dataset.turnId = state.turnId;
   if (userEl) userEl.dataset.turnId = state.turnId;
   intentTimeline.bind(userEl, textEl.parentElement, {turn_id:state.turnId,status:state.status,
-    intent_parent:state.input?.intent_parent,intent_chip:state.intentChip},state.input);
+    intent_parent:state.parent,intent_chip:state.intentChip},state.input);
   const created = state.createdAt || userEl?.dataset.turnCreated;
   if (created) textEl.parentElement.dataset.turnCreated = created;
   placeJobCards();
@@ -4921,7 +4922,7 @@ function detachTurn(state) {
   state.approvalCards.clear();
 }
 
-async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = null, textEl = null, createdAt = null } = {}) {
+async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = null, textEl = null, createdAt = null, parent = input?.intent_parent } = {}) {
   const path = sessionPath(sessionId) + "/turns/" + encodeURIComponent(turnId);
   const updateLabels = {
     "settings.instructions_updating": "마루이 일반 대화 지침 업데이트 중…",
@@ -4935,6 +4936,7 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
     status,
     path,
     input,
+    parent,
     createdAt,
     startTime: Date.parse(createdAt) || Date.now(),
     backendMessage: "",

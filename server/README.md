@@ -1,5 +1,7 @@
 # 마루이 LLMServer
 
+Timeline follow-up questions use a theme-colored line. After secure input, the answer continues under the same topic without an extra user question. Clarification replies stay in that topic. Windows shows the Marui icon and name, animated dots, elapsed time and the current step until the run finishes.
+
 [9-1 스킬 유형 선택과 개발 안내 검증](docs/S91_VALIDATION.md) · [개발 요청 10건](docs/S91_CASES.csv) · [비교 결과](docs/S91_RESULTS.csv)
 
 [8-4 일반 대화 50문항과 다중 사용자 승인 실험](docs/S84_VALIDATION.md) · [문항별 비교 대시보드](docs/S84_DASHBOARD.html)

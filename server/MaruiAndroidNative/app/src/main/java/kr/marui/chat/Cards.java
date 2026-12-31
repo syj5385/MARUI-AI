@@ -344,7 +344,10 @@ final class Cards {
         p.close();
         if (api != a.api || !path.startsWith(c.path() + "/turns/")) return;
         if (c.transcript.find(id) < 0) {
-            c.transcript.upsert(obj("turn_id", id, "status", "queued"), false);
+            JSONObject resumed = obj("turn_id", id, "status", "queued");
+            String parent = str(receipt, "intent_parent");
+            if (!parent.isEmpty()) set(resumed, "intent_parent", parent);
+            c.transcript.upsert(resumed, true);
             c.watch(id);
             c.queue();
         } else c.syncActive();

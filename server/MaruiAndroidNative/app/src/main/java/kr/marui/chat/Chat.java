@@ -680,7 +680,9 @@ final class Chat {
     }
 
     void submit(boolean keep, String reply, String previous) {
-        submit(keep, reply, previous, "");
+        int index = previous != null && topics.enabled() ? transcript.find(previous) : -1;
+        submit(keep, reply, previous, index < 0 ? "" :
+                str(transcript.items.get(index), "intent_parent", previous));
     }
 
     void submit(boolean keep, String reply, String previous, String intentParent) {

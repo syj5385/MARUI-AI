@@ -221,6 +221,26 @@ async def source_step(db, card):
     return row
 
 
+async def resume_parent(db, sid, tid):
+    """Resolve the visible question without reading any secret or replaying a card."""
+    while True:
+        source = await db.one("""
+            SELECT t.turn_id, t.intent_parent,
+                   EXISTS(SELECT 1 FROM vault_resumes WHERE turn_id=t.turn_id) AS resumed
+            FROM vault_resumes r JOIN vault_cards c ON c.id=r.card_id
+            JOIN turns child ON child.turn_id=r.turn_id AND child.session_id=c.sid
+            LEFT JOIN plan_steps p ON p.turn_id=c.turn_id AND p.target='general'
+            JOIN turns t ON t.turn_id=COALESCE(p.plan_id,c.turn_id) AND t.session_id=c.sid
+            WHERE r.turn_id=? AND c.sid=? AND t.ordinal<child.ordinal
+              AND t.archived=0 AND t.superseded_by_turn_id IS NULL
+        """, (tid, sid))
+        if not source:
+            return None
+        if not source["resumed"]:
+            return source["intent_parent"] or source["turn_id"]
+        tid = source["turn_id"]
+
+
 async def source_request(db, card):
     """Follow only server-created, strictly earlier links, including general plan steps."""
     row = await source_step(db, card)
@@ -372,4 +392,6 @@ async def deliver(db,owner,sid,turn,pos,action,body,enqueue):
             await db.run("INSERT INTO vault_resumes VALUES(?,?,?,?)",
                          (card["id"],tid,link["link_revision"],link["item_revision"]))
             result["resume_turn"] = tid
+        if result.get("resume_turn"):
+            result["intent_parent"] = await resume_parent(db, sid, result["resume_turn"])
         return result
