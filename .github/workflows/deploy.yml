@@ -83,7 +83,7 @@ jobs:
       !cancelled() && needs.plan.result == 'success' &&
       (needs.plan.outputs.windows != 'true' || needs.windows.result == 'success') &&
       (needs.plan.outputs.server == 'true' || needs.plan.outputs.apk == 'true' || needs.plan.outputs.windows == 'true')
-    runs-on: ${{ fromJSON((needs.plan.outputs.server == 'true' || needs.plan.outputs.apk == 'true') && '["self-hosted","macOS","X64"]' || '["ubuntu-latest"]') }}
+    runs-on: [self-hosted, macOS, X64]
     timeout-minutes: 45
     env:
       MARUI_REPO_DIR: ${{ vars.MARUI_REPO_DIR || '' }}
@@ -102,7 +102,6 @@ jobs:
           path: ${{ runner.temp }}/windows-release-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Configure Docker for the runner
-        if: needs.plan.outputs.server == 'true' || needs.plan.outputs.apk == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -163,6 +162,20 @@ jobs:
           args=(--notes-file "$NOTES_FILE" --output-dir "$RUNNER_TEMP/apk-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
           if [[ "$VERIFY_ONLY" == true ]]; then args+=(--skip-publish); fi
           bash server/scripts/build_and_publish_apk.sh "${args[@]}"
+
+      - name: Verify and publish signed Windows update to Gateway
+        if: needs.plan.outputs.windows == 'true'
+        env:
+          WINDOWS_VERSION: ${{ needs.windows.outputs.version }}
+          NOTES: ${{ inputs.release_notes || '' }}
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          export DOCKER_CONFIG="$MARUI_CI_DOCKER_CONFIG" DOCKER_HOST="$MARUI_CI_DOCKER_HOST"
+          args=()
+          if [[ "$VERIFY_ONLY" == true ]]; then args+=(--verify-only); fi
+          if [[ -z "$NOTES" ]]; then export NOTES="$(git log -1 --pretty=format:%s)"; fi
+          python3 server/scripts/publish_windows.py "$RUNNER_TEMP/windows-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "${args[@]}"
 
       - name: Create GitHub Release
         if: needs.plan.outputs.release == 'true' && env.VERIFY_ONLY != 'true'

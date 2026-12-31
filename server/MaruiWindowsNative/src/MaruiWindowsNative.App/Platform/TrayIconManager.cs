@@ -24,6 +24,13 @@ public sealed class TrayIconManager : IDisposable
     public event Action? TogglePinRequested;
     public event Action? ToggleNotifyRequested;
     public event Action<bool>? AutoStartChanged;
+    public event Action? UpdateRequested;
+    private bool _newVersion;
+    internal void UpdateBadge(bool available)
+    {
+        _newVersion = available;
+        _activePopup?.SetUpdateAvailable(available);
+    }
     public event Action? ExitRequested;
 
     public TrayIconManager(
@@ -147,6 +154,8 @@ public sealed class TrayIconManager : IDisposable
             StartupRegistry.SetEnabled(next);
             AutoStartChanged?.Invoke(next);
         };
+        popup.SetUpdateAvailable(_newVersion);
+        popup.UpdateRequested += () => UpdateRequested?.Invoke();
         popup.ExitRequested += () => ExitRequested?.Invoke();
         popup.Closed += (_, _) =>
         {

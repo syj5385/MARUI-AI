@@ -26,6 +26,8 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.text.TextUtils
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -163,7 +165,7 @@ class AssistantActivity : BaseMaruiActivity() {
             )
             if (isKeyboardVisible && messages.isNotEmpty()) {
                 binding.scrollMessages.post {
-                    binding.scrollMessages.fullScroll(View.FOCUS_DOWN)
+                    binding.scrollMessages.scrollTo(0, binding.layoutMessageList.height)
                 }
             }
             insets
@@ -286,12 +288,19 @@ class AssistantActivity : BaseMaruiActivity() {
         binding.btnSendText.setOnClickListener {
             submitTypedPrompt()
         }
-        binding.etPromptInput.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEND) {
-                submitTypedPrompt()
-                true
-            } else {
-                false
+        binding.etPromptInput.setOnEditorActionListener { _, actionId, event ->
+            when {
+                event == null && actionId == EditorInfo.IME_ACTION_SEND -> {
+                    submitTypedPrompt()
+                    true
+                }
+                event != null && event.keyCode in listOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
+                    && event.hasNoModifiers()
+                    && android.view.inputmethod.BaseInputConnection.getComposingSpanStart(binding.etPromptInput.text) < 0 -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) submitTypedPrompt()
+                    true
+                }
+                else -> false
             }
         }
     }
@@ -740,6 +749,15 @@ class AssistantActivity : BaseMaruiActivity() {
                     background = roundedBox(p.assistantAccent, radiusDp = 18f)
                 } else {
                     setTextColor(p.textPrimary)
+                    setTextIsSelectable(true)
+                    setOnTouchListener { view, event ->
+                        if (event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
+                            view.parent.requestDisallowInterceptTouchEvent(
+                                event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL
+                            )
+                        }
+                        false
+                    }
                     background = roundedBox(p.surface, p.border, 1f, 18f)
                 }
             }
@@ -748,7 +766,7 @@ class AssistantActivity : BaseMaruiActivity() {
         }
 
         binding.scrollMessages.post {
-            binding.scrollMessages.fullScroll(View.FOCUS_DOWN)
+            binding.scrollMessages.scrollTo(0, binding.layoutMessageList.height)
         }
     }
 

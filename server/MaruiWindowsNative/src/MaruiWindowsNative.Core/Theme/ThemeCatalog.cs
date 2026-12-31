@@ -77,7 +77,32 @@ public sealed record ResolvedTheme(
 {
     public RgbColor ChipInk => Id == ThemeCatalog.DefaultThemeId ? ApprovalEmphasis : SecondarySoftReadable;
 
-    public JsonObject ToCardThemeMessage(string fontFamily, int cardFontPx) => Obj(
+    public RgbColor InputOutline
+    {
+        get
+        {
+            for (int step = 0; step <= 100; step += 2)
+            {
+                var candidate = ThemeCatalog.Blend(Border, TextMain, step / 100.0);
+                if (ThemeCatalog.CalculateContrast(candidate, BgSurface) >= 3 &&
+                    ThemeCatalog.CalculateContrast(candidate, BgBase) >= 3) return candidate;
+            }
+            return TextMain;
+        }
+    }
+
+    public JsonObject ToCardThemeMessage(string fontFamily, int cardFontPx, bool compact = true) => Obj(
+        "compact", compact,
+        "colors", Obj("bg", BgBase.ToHex(), "surface", BgSurface.ToHex(), "text", TextMain.ToHex(),
+            "muted", TextMuted.ToHex(), "border", InputOutline.ToHex(), "accent", Primary.ToHex(),
+            "accentFg", PrimaryContrast.ToHex(), "accentSoft", PrimarySoft.ToHex(), "userBubble", BgSubtle.ToHex()),
+        "font", fontFamily switch {
+            "Pretendard" => "MaruiPretendard, Pretendard, sans-serif",
+            "Noto Sans KR" => "MaruiNoto, 'Noto Sans KR', sans-serif",
+            "나눔고딕" => "MaruiNanum, NanumGothic, sans-serif",
+            _ => "system-ui, sans-serif"
+        },
+        "size", $"{cardFontPx}px", "customSize", true,
         "type", "marui-card-theme",
         "mode", IsDark ? "dark" : "light",
         "bg", BgBase.ToHex(),

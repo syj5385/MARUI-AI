@@ -385,3 +385,7 @@ Android 네이티브 앱의 설정에서 앱 알림, SMS와 MMS 텍스트 수집
 In an updated Android native private chat, ask “10분마다 새 문자와 앱 알림을 보고 결제 금액과 가맹점만 내 가계부에 등록해 줘.” Enable chat scheduling and grant access to the relevant records. Check the action, destination and automatic execution warning before choosing 예약 저장. A summary request stays read-only. Existing schedules keep their original behavior.
 
 Each scheduled run may choose up to five calls from all tools currently eligible for Gateway scheduling, including newly connected tools. Saving authorizes those calls without further prompts. Explicit denials and accounts requiring interactive consent still apply. Only extracted facts should reach tools. Check 예약 실행 내역 on the originating phone. 지금 실행 only previews the review. Records claimed before the first dispatch are skipped for that schedule, even after a partial failure. Check the target service before repeating an uncertain action. Separate records for the same event can still need application-level deduplication.
+
+## Hardware keyboards and answer selection
+
+In a chat or a thread, press Enter on a hardware keyboard to send and keep typing. Use Shift+Enter for a line break. Drag with the left mouse button to select part of one answer, or long-press a word and drag a handle on a touchscreen. Extend the selection across paragraphs and table cells. Use **복사** or Ctrl+C. Copied table columns use tabs and rows use line breaks. A regular finger swipe or mouse wheel scrolls. Tap a link to open it.

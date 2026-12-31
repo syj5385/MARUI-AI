@@ -42,6 +42,22 @@ public sealed class ThemeCatalogTests
     }
 
     [Fact]
+    public void ComposerAndCardsHaveReadableOutlinesAndMatchingThemeFields()
+    {
+        var catalog=new ThemeCatalog();
+        foreach (var theme in catalog.Themes.Select(t=>catalog.Resolve(t.Id)))
+        {
+            Assert.True(ThemeCatalog.CalculateContrast(theme.InputOutline,theme.BgSurface)>=3);
+            Assert.True(ThemeCatalog.CalculateContrast(theme.InputOutline,theme.BgBase)>=3);
+            var message=theme.ToCardThemeMessage("Pretendard",17,false);
+            Assert.Equal(theme.InputOutline.ToHex(),message["colors"]?["border"]?.ToString());
+            Assert.Equal(theme.TextMain.ToHex(),message["colors"]?["text"]?.ToString());
+            Assert.Equal("17px",message["size"]?.ToString());
+            Assert.False(message["compact"]!.GetValue<bool>());
+        }
+    }
+
+    [Fact]
     public void PureWhiteCustomAccentAppliesAndComputesReadableContrast()
     {
         var catalog = new ThemeCatalog();

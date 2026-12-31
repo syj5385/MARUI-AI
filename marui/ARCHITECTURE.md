@@ -137,6 +137,8 @@ app/src/main/
 - **모드 분리 (AI 비서 설정 `⚙️`)**:
   - **대화 모드 (`voice`)**: 텍스트 입력창 숨김, 중앙 음성 버튼만 표시. 진입 시 자동 듣기 시작 → 질문 → AI 답변 → TTS 재생 완료(`MediaPlayer` / `UtteranceProgressListener`) 후 `450ms` 뒤 **자동으로 다음 음성 요청 듣기**.
   - **텍스트 모드 (`text`)**: 음성 인식/TTS 없이 키보드 입력창 + 전송 버튼 전용 채팅.
+
+  Hardware Enter sends after composition completes. Shift+Enter inserts a line break. Each answer is one selectable text view. A mouse drag stays in the answer while touch swipes scroll the conversation.
 - **LLM Gateway 연동 (`AiGatewayClient`)**:
   - 기본 URL: `https://58.232.206.129:5447` (사설 Caddy Self-Signed CA 허용 `OkHttpClient` 내장)
   - **Codex** (`GET /v1/models?details=true`, `backend="codex"`) + **Antigravity** (`GET /v1/antigravity/models?details=true`, `backend="antigravity"`) 동시 지원

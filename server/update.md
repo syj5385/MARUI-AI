@@ -4,6 +4,11 @@
 
 ## 2026-12-31 (KST)
 
+- Fix Windows card theme payloads, preserve active form focus during transcript refresh and provide an isolated date picker fallback. Improve chat input outlines across all eleven Windows themes. Tested inline and expanded synthetic forms in Chromium. The reported card and Windows WebView2 runtime remain unverified.
+
+- Add opt-in Windows tray updates with signed Gateway manifests, six-hour background checks and a NEW badge. Keep keyboard focus after sending in threads. Select text across Android answer paragraphs and tables with touch or a mouse.
+- Verified Android native unit tests, lint and debug build, Marui Kotlin compilation, browser keyboard focus and selection at three widths, Windows Core tests, WPF cross-compilation, Gateway routes and test-key signature interoperability. Physical Bluetooth input, Windows installation and restart, and production release publication require runtime verification. No model tool or chat instruction changes are required for local input and tray controls.
+
 ### Long-term memory search folders
 
 - Include custom Markdown folders in model selection and outline reads by default. Preserve daily journal and core document behavior. Respect per-key exclusions in candidate ranking, cached selections, model list and search. Direct access and tool grants remain independent.

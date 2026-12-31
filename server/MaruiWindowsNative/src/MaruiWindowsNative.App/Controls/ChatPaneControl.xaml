@@ -4,6 +4,16 @@
              AllowDrop="True"
              Background="{DynamicResource BgBaseBrush}">
     <UserControl.Resources>
+        <Style x:Key="ComposerOutline" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{DynamicResource InputOutlineBrush}"/>
+            <Setter Property="BorderThickness" Value="1.25"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Style.Triggers>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource ApprovalActionBrush}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="ChipButton" TargetType="Button">
             <Setter Property="FocusVisualStyle" Value="{DynamicResource KeyboardButtonFocus}"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -131,7 +141,7 @@
             <Border x:Name="ComposerBorder"
                     CornerRadius="20" Padding="10,8,10,8"
                     Background="{DynamicResource BgSurfaceBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                    Style="{StaticResource ComposerOutline}">
                 <StackPanel>
                     <Grid>
                     <TextBlock Text="마루이에게 물어보세요" IsHitTestVisible="False" Margin="8,5" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource AppFontSize}">

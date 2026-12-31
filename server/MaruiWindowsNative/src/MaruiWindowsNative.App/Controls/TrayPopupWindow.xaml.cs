@@ -10,6 +10,19 @@ public partial class TrayPopupWindow : Window
     public event Action? TogglePinRequested;
     public event Action? ToggleNotifyRequested;
     public event Action? ToggleAutoStartRequested;
+    public event Action? UpdateRequested;
+    internal void SetUpdateAvailable(bool available)
+    {
+        UpdateBadge.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+        System.Windows.Automation.AutomationProperties.SetName(UpdateBtn, available ? "업데이트 · 새 버전 있음" : "업데이트");
+    }
+
+    private void UpdateBtn_Click(object sender, RoutedEventArgs e)
+    {
+        SafeClose();
+        UpdateRequested?.Invoke();
+    }
+
     public event Action? ExitRequested;
 
     public TrayPopupWindow(bool online, bool alwaysOnTop, bool notifyEnabled, bool autoStartEnabled)
@@ -48,7 +61,7 @@ public partial class TrayPopupWindow : Window
         {
             if (e.Key == Key.Escape) { e.Handled=true; SafeClose(); return; }
             if (e.Key is not (Key.Down or Key.Up or Key.Home or Key.End)) return;
-            var buttons=new[]{OpenBtn,PinBtn,NotifyBtn,AutoStartBtn,ExitBtn};
+            var buttons=new[]{OpenBtn,PinBtn,NotifyBtn,AutoStartBtn,UpdateBtn,ExitBtn};
             int i=Array.FindIndex(buttons,b=>b.IsKeyboardFocusWithin);
             int next=e.Key switch
             {
