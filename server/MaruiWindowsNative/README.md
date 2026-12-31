@@ -10,7 +10,7 @@ Timeline follow-up questions use a theme-colored line. After secure input, the a
 
 ## Window and chat controls
 
-- Use the mouse back and forward buttons in settings. Wide layouts retain the selected category after a detail page closes. Text size does not determine the navigation width.
+- Settings Back, Escape and mouse Back move up a level. Switching between neighboring categories never adds a Back step. Mouse Forward reopens the child. The split menu and its selected page count as one level. Text size does not determine the navigation width.
 - Open 개인화 Rule for personal documents. Top-level files open directly. Tool and external memory permissions remain in a separate policy document.
 - Use the two schedule filters or the add button. Task Runner shows disk usage and connection state. The friends page separates requests from shared chats.
 - Use + in 개선 요구사항 to enter a title (up to 50 characters) and content (up to 1,000). All authenticated Gateway users can edit and delete. The pencil opens the full text.
@@ -53,6 +53,7 @@ Timeline follow-up questions use a theme-colored line. After secure input, the a
 - Choose 태그 → 새 태그 만들기, enter a name, choose a color, then select 저장 and 적용. Tag creation, edits and deletion take effect immediately. Select the new tag and press 적용 to add the current chat. 취소 discards pending membership changes. Use 친구 관리 to review 받은 요청 or cancel 보낸 요청. Tags remain local to this PC, Gateway address and key. Pins come from the server.
 - Dropdowns use the current theme. Live answers and saved history use the format saved with each conversation. If a stream is interrupted, the app checks the turn status without resending the request.
 
+- In timeline chats the new topic button has its own row below the thread inputs. Result center cards have black outlines in every theme. Unread titles use bold type.
 - Tab navigation shows a focus outline on icon and text buttons. Mouse clicks show brief press feedback. Intent chips and answers have equal side margins, and the card width setting applies to cards within the answer column.
 
 - Windows 11 draws the main window border, shadow and rounded corners. Windows can use square corners when maximized, snapped or running in a virtual desktop. The title bar keeps the Windows pin, minimize, restore and close actions.

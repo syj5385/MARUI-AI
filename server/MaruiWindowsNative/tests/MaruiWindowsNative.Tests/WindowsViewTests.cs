@@ -112,6 +112,10 @@ public class WindowsViewTests
                     { Content = new StringContent("""{"error":{"message":"전송 거부"}}""") });
             string body = request.RequestUri.AbsolutePath switch
             {
+                "/v1/sessions/automation/inbox" => """
+                    {"unread":1,"items":[{"id":"one","title":"아침 알림","seen":false,"preview":"읽지 않은 알림"},
+                    {"id":"two","title":"어제 알림","seen":true,"preview":"읽은 알림"}]}
+                    """,
                 "/v1/sessions/automation/overview" => """{"sessions":[{"session_id":"demo","name":"대화"}],"data":[{"schedule_id":"plan1","notify":true,"session_id":"demo","title":"아침 일정","status":"active","next_run_at":"2030-01-01T00:00:00Z","repeat_label":"매일","content":"알림"}],"settings":{"enabled":true}}""",
                 "/v1/tool-library/sessions" or "/v1/tool-library/shares" or "/v1/tool-library/diagnostics" => """{"items":[]}""",
                 "/v1/tool-library/sdk" => """{"items":[{"kind":"builtin","name":"gateway.demo.read","description":"SDK 예제","channels":["general"],"contract":"read()"},{"kind":"builtin","name":"gateway.files.list","summary":"파일"}]}""",
@@ -517,6 +521,25 @@ public class WindowsViewTests
             Assert.True(loading.IsCompletedSuccessfully);
             var scroll = (ScrollViewer)thread.FindName("ChatScroll");
             var transcript = (StackPanel)thread.FindName("TranscriptHost");
+            var pencil = (Button)thread.FindName("NewTopicFab");
+            void CheckTopicClearance()
+            {
+                Assert.True(pencil.IsVisible);
+                var top = pencil.TranslatePoint(new Point(), thread).Y;
+                Assert.True(scroll.TranslatePoint(new Point(0,scroll.ActualHeight), thread).Y <= top);
+                var send = Find<Button>(transcript).Last(b => Equals(b.ToolTip, "후속 질문 보내기"));
+                scroll.ScrollToEnd();
+                Flush();
+                Assert.True(send.TranslatePoint(new Point(0,send.ActualHeight), thread).Y < top);
+            }
+            CheckTopicClearance();
+            surface.Height = 390;
+            Flush();
+            CheckTopicClearance();
+            Snapshot(surface, "thread-bottom");
+            surface.Height = 844;
+            scroll.ScrollToTop();
+            Flush();
             CheckComposition(Find<TextBox>(transcript).First(box => !box.IsReadOnly && box.AcceptsReturn));
             var spacer = new Border { Height = 2000 };
             transcript.Children.Add(spacer);
@@ -622,7 +645,9 @@ public class WindowsViewTests
             {
                 ClickChip(RailEntry(category));
                 MouseNavigate(Input.MouseButton.XButton1);
-                Assert.True(sizeControl.IsVisible && RailEntry("일반 옵션").IsVisible);
+                Assert.True(RailEntry("일반 옵션").IsVisible);
+                Assert.False(sizeControl.IsVisible);
+                Assert.Contains(Find<ComboBox>(settings), c => c.IsVisible);
                 MouseNavigate(Input.MouseButton.XButton2);
                 Assert.True(RailEntry(category=="Task Runner" ? "상태 보기" : "비밀값 목록").IsVisible);
                 if (category=="Secret 및 Key")
@@ -631,11 +656,11 @@ public class WindowsViewTests
                     Snapshot(surface, "vault-links");
                     ClickChip(RailEntry("사용 현황"));
                     Snapshot(surface, "vault-usage");
-                    settings.Back(); Flush();
-                    settings.Back(); Flush();
                 }
-                settings.Back(); Flush();
-                Assert.True(sizeControl.IsVisible);
+                ClickChip(Find<Button>(settings).Single(b => Equals(b.ToolTip, "뒤로") && b.IsVisible));
+                Assert.True(RailEntry("일반 설정").IsVisible);
+                Assert.False(sizeControl.IsVisible);
+                Assert.Contains(Find<ComboBox>(settings), c => c.IsVisible);
             }
             ClickChip(RailEntry("일반 설정"));
             Assert.False(sizeControl.IsVisible);
@@ -988,6 +1013,15 @@ public class WindowsViewTests
             Visit("Task Runner", "상태 보기", "파일 탐색기", "폴더별 용량");
             Visit("예약 및 자동 메시지", "예약 관리", "실행 설정", "예약 실행 내역", "Gateway 실행 기록");
             Visit("알림 설정", "마루이 트레이 알림", "알림 조건");
+            settings.ShowResults();
+            Flush();
+            var inbox = Find<ResultsPage>(settings).Single();
+            var resultCards = Find<Border>(inbox).Where(b => b.Child is StackPanel && b.CornerRadius.TopLeft == 14).ToArray();
+            Assert.Equal(2, resultCards.Length);
+            Assert.All(resultCards, b => Assert.Equal(Colors.Black, Assert.IsType<SolidColorBrush>(b.BorderBrush).Color));
+            Snapshot(surface, "notification-cards");
+            settings.Back();
+            Flush();
             Visit("일반 설정","저장공간 관리","기본 모델");
             Visit("대화 세션","새 기억 저장 언어","개인화 Rule");
             Visit("일반 옵션","메시지당 첨부 총용량");
@@ -1017,6 +1051,7 @@ public class WindowsViewTests
             surface.Width = 900;
             thread.IsEnabled = true;
             Flush();
+            CheckTopicClearance();
             Snapshot(surface, "thread-900");
             Assert.True(transcript.ActualWidth>776);
             Assert.True(double.IsPositiveInfinity(((StackPanel)thread.FindName("ComposerDock")).MaxWidth));
