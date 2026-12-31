@@ -113,7 +113,10 @@ public final class WorkProgress extends LinearLayout {
         JSONObject total = child(info,"total");
         StringBuilder b = new StringBuilder("\n\n토큰 사용량");
         JSONArray models = arr(info,"models");
-        if (models.length()>0) {
+        String actual = str(child(t, "usage"), "actual_model");
+        if (models.length() == 0 && !actual.isEmpty()) {
+            b.append("\n모델  ").append(actual);
+        } else if (models.length()>0) {
             b.append("\n모델  ");
             for(int i=0;i<models.length();i++) {
                 if(i>0) b.append(", ");

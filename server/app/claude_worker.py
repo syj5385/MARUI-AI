@@ -10,6 +10,11 @@ import time
 import uuid
 from pathlib import Path
 
+if __package__:
+    from .claude_models import api_models, cli_models, valid
+else:
+    from claude_models import api_models, cli_models, valid
+
 SOCKET = "/run/marui-claude/rpc.sock"
 MAX_CONCURRENT = int(os.getenv("CLAUDE_MAX_CONCURRENT", "8"))
 if MAX_CONCURRENT < 1:
@@ -117,7 +122,7 @@ def identity(req):
 
 def arguments(req, sid, prompt, *, login=False, socket_path=None):
     model = req.get("model", "sonnet")
-    if model not in ("sonnet", "opus", "haiku"):
+    if not valid(model):
         raise ValueError
     isolation = ["--setting-sources", "", "--disable-slash-commands"] if login else ["--bare"]
     config = {}
@@ -147,14 +152,18 @@ async def consume(proc, text, writer, owner):
     await proc.stdin.drain()
     proc.stdin.close()
     result = None
+    actual = None
     async for line in proc.stdout:
         item = json.loads(line)
+        event = item.get("event") or {}
+        if item.get("type") == "assistant" or event.get("type") == "message_start":
+            message = (item if item.get("type") == "assistant" else event).get("message") or {}
+            actual = message.get("model") or actual
         if item.get("type") == "rate_limit_event":
             info = item.get("rate_limit_info") or item.get("rateLimitInfo")
             if isinstance(info, dict):
                 remember_quota(owner, info)
         if item.get("type") == "stream_event":
-            event = item.get("event", {})
             delta = event.get("delta", {})
             if event.get("type") == "content_block_delta" and delta.get("type") == "text_delta":
                 writer.write(json.dumps({"delta": delta["text"]}, ensure_ascii=False).encode() + b"\n")
@@ -171,6 +180,12 @@ async def consume(proc, text, writer, owner):
                           ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
         response["usage"] = dict(input_tokens=input_count, output_tokens=usage["output_tokens"],
                                  total_tokens=input_count + usage["output_tokens"])
+    # Multiple usage entries can include helper calls. Never guess which was primary.
+    reported = result.get("modelUsage")
+    if not actual and isinstance(reported, dict) and len(reported) == 1:
+        actual = next(iter(reported))
+    if isinstance(actual, str) and re.fullmatch(r"claude-[a-z0-9.-]{1,100}", actual):
+        response.setdefault("usage", {})["actual_model"] = actual
     return response
 
 
@@ -336,6 +351,16 @@ async def dispatch(req, reader, writer):
         since = marker.stat().st_mtime if marker.exists() else 0
         return {"windows": {name: bucket for name, bucket in QUOTAS.get(owner, {}).items()
                             if bucket["reset"] > time.time() and bucket["checked_at"] > since}}
+    if req.get("op") == "models":
+        method, env, error = await auth_state(req["owner"])
+        if error:
+            return {"ready": False, "reason": error, "data": []}
+        try:
+            rows = await cli_models(env) if method == "cli" else await asyncio.to_thread(api_models)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, asyncio.TimeoutError):
+            rows = []
+        return {"ready": bool(rows), "auth_method": method, "data": rows,
+                "reason": None if rows else "claude_models_unavailable"}
     if req.get("op") == "status":
         if not req.get("owner"):
             return {"ready": False, "reason": "claude_owner_required"}
