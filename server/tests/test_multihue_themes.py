@@ -326,7 +326,7 @@ def test_second_feedback_batch_in_web_ui():
     # Renamed menus: 대화 세션 & 기억문서; retired model and context sections removed
     assert "<span>대화 세션</span>" in html
     assert "일반 &amp; Instant 대화 세션" not in html
-    assert 'id="general-memory-heading" class="common-section-title">기억문서<' in html
+    assert 'id="general-memory-heading" class="common-section-title">개인화 Rule<' in html
     assert 'aria-labelledby="instant-session-heading" hidden' not in html
     assert 'general: "대화 세션"' in app_js
 

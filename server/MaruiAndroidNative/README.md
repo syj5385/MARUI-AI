@@ -162,11 +162,11 @@ Scroll down in 메신저형 or 타임라인형 to slide the top bar out of view.
 
 채팅 입력칸은 Samsung Pass 등에서 ID와 비밀번호를 채우는 대상에서 제외했습니다. 일반 대화, 분할 화면 양쪽에 적용됩니다. 키보드의 단어 추천과 앱의 `/` 명령어 목록은 그대로 사용할 수 있습니다. 기기의 자동완성 설정은 변경하지 않습니다.
 
-## 개선 요구사항 (0.8.4)
+## 개선 요구사항
 
-로그인 후 대화 상단에서 고양이 옆 **개선 요구!!** 말풍선을 누르면 모든 Gateway 키 사용자가 공유하는 목록이 최신순으로 열립니다. **개선 요구 작성**을 누르고 내용을 입력한 뒤 **등록**을 누르세요. 목록에는 글 번호와 내용, 등록 시각만 표시됩니다. 개인정보나 키는 적지 마세요.
+Select **+** in **설정 → 지원 및 피드백 → 개선 요구사항** and enter a title (up to 50 characters) and content (up to 1,000). All signed-in Gateway users can edit or delete each entry. The list shows titles. Select the pencil to view the full text. Avoid personal data and credentials.
 
-한 번에 1,000자까지 작성할 수 있습니다. 새로고침으로 최신 글을 확인하고 **더 보기**로 이전 글을 읽을 수 있습니다. 뒤로 가면 원래 대화와 초안으로 돌아갑니다. 네이티브 0.8.6부터 분할 화면에서도 양쪽 고양이 옆에 말풍선이 표시됩니다. 칸이 좁으면 말풍선이 고양이 아래로 내려갑니다. 고양이 그림은 기존처럼 새 일반 대화를 엽니다.
+**개인화 Rule** under 대화 세션 opens personal instructions and memory files.
 
 ## 대화 중 승인 카드 · 0.8.7
 

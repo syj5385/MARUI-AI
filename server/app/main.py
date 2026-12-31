@@ -95,8 +95,18 @@ ScriptID = Annotated[str, StringConstraints(pattern=r"^skill\.[0-9a-f]{64}$")]
 VersionDigest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 
-class Improvement(Strict):
+ImprovementTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50, pattern=r"^[^\r\n]+$")]
+ImprovementId = Annotated[int, Field(ge=1, le=2**63-1)]
+
+
+class ImprovementEdit(Strict):
+    title: ImprovementTitle
     content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class Improvement(ImprovementEdit):
+    # Older clients send only content. New clients always send a title.
+    title: ImprovementTitle = ""
     request_id: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$")]
 
 
@@ -894,7 +904,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         token = request.cookies.get(chat_cookie, "")
         artifact_download = request.method == "GET" and route == "download_artifact"
         if not (len(token) == 43 and (request.headers.get("x-chat-client") == "web" or artifact_download)
-                and (path in CHAT_COOKIE_PATHS or path.startswith((CHAT_GENERAL_SETTINGS_PATH + "/runner/", CHAT_MEMORY_PATH + "/", "/v1/sessions/", "/v1/friends/")))):
+                and (path in CHAT_COOKIE_PATHS or path.startswith((CHAT_GENERAL_SETTINGS_PATH + "/runner/", CHAT_MEMORY_PATH + "/", "/v1/sessions/", "/v1/friends/", "/v1/improvements/")))):
             raise ApiError("invalid_api_key", 401)
         if request.method not in {"GET", "HEAD"}:
             require_browser_origin(request)
@@ -2931,7 +2941,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         # Only the text, public number and timestamp are shared across keys.
         async with db.lock:
             items = await db.all("""
-                SELECT id, content, created_at FROM improvements
+                SELECT id, title, content, created_at FROM improvements
                 WHERE id < ? ORDER BY id DESC LIMIT 31
             """, (before or 2**63-1,))
         return {"items": items[:30], "next_before": items[29]["id"] if len(items) > 30 else None}
@@ -2939,18 +2949,38 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     @app.post("/v1/improvements")
     async def create_improvement(body: Improvement, who=Owner):
         key = (who["owner_id"], body.request_id)
+        title = body.title or body.content.replace("\r", " ").replace("\n", " ")[:50]
         async with db.tx():
             item = await db.one("""
-                SELECT id, content, created_at FROM improvements WHERE owner_id=? AND request_id=?
+                SELECT id, title, content, created_at FROM improvements WHERE owner_id=? AND request_id=?
             """, key)
             if item is None:
                 item = await db.one("""
-                    INSERT INTO improvements(owner_id, request_id, content, created_at)
-                    VALUES (?, ?, ?, ?) RETURNING id, content, created_at
-                """, (*key, body.content, time.time()))
-            elif item["content"] != body.content:
+                    INSERT INTO improvements(owner_id, request_id, title, content, created_at)
+                    VALUES (?, ?, ?, ?, ?) RETURNING id, title, content, created_at
+                """, (*key, title, body.content, time.time()))
+            elif item["content"] != body.content or item["title"] != title:
                 raise ApiError("idempotency_conflict", 409)
         return item
+
+    @app.put("/v1/improvements/{item_id}")
+    async def edit_improvement(item_id: ImprovementId, body: ImprovementEdit, who=Owner):
+        # The improvements board is collaborative for all authenticated keys.
+        async with db.tx():
+            item = await db.one("""
+                UPDATE improvements SET title=?, content=? WHERE id=?
+                RETURNING id, title, content, created_at
+            """, (body.title, body.content, item_id))
+            if not item:
+                raise ApiError("improvement_not_found", 404)
+            return item
+
+    @app.delete("/v1/improvements/{item_id}")
+    async def delete_improvement(item_id: ImprovementId, who=Owner):
+        async with db.tx():
+            if not await db.run("DELETE FROM improvements WHERE id=?", (item_id,)):
+                raise ApiError("improvement_not_found", 404)
+            return {"id": item_id}
 
     @app.get("/v1/sessions/latest-general")
     async def latest_general(who=Owner):

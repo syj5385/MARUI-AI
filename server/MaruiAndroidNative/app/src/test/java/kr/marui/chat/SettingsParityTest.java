@@ -445,7 +445,7 @@ public class SettingsParityTest {
         RenderTest.capture(memory, "general-context");
         assertTrue(memory.findViewById(R.id.chevron) instanceof ImageView);
         assertEquals(1, views(memory, R.id.dropdown).size());
-        assertTrue(text(memory).contains("기억문서"));
+        assertTrue(text(memory).contains("개인화 Rule"));
         assertNull(CardTest.find((ViewGroup) memory, "1시간"));
         assertFalse(text(memory).contains("Instant 대화"));
         assertTrue(server.saved.isEmpty());

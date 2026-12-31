@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Settings, conversation layout and shared improvements
+
+- Web, native Android and Windows use 개인화 Rule and compact vault cards. Skills and SDK functions share grouped lists with row dividers. The improvement board shows titles and lets any authenticated key edit or delete a shared entry. Existing content is preserved with a generated title.
+- Windows opens top-level files directly and adds mouse navigation in settings. Updated schedule filters, theme controls, runner storage, friend requests and shared conversations. Removed the speech expander from schedule management. Messages show Korean dates and times and vertical wheel input reaches the transcript.
+- Existing permission documents still govern tool approvals and external memory. No agent tools, model instructions or per-key documents were changed. The board uses authenticated Gateway endpoints and preserves browser origin checks.
+
 ### Windows tray menu recovery
 
 - Handle right-button release directly, keep only the latest popup and allow Explorer to finish transferring focus before dismissing the menu. Retry one failed open and cancel stale work on exit.

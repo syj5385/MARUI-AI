@@ -115,8 +115,15 @@ public sealed partial class SettingsPanel
                             line.Children.Add(edit);
                         }
                         var mode = Bool(link, "review") ? "재승인 필요" : Str(link, "mode") switch { "auto" => "자동 승인", "conditional" => "조건부 승인", _ => "수동 승인" };
-                        line.Children.Add(Note(account + " · " + mode));
-                        list.Children.Add(MakeCard(_app.Theme.Current, name, line));
+                        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                        info.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+                        var status = Note(account + " · " + mode);
+                        status.Margin = new Thickness(0,2,0,0);
+                        status.FontSize = _app.Prefs.FontSize * .89;
+                        status.SetResourceReference(ForegroundProperty, "TextMutedBrush");
+                        info.Children.Add(status);
+                        line.Children.Add(info);
+                        list.Children.Add(ListCard(line));
                     }
                     if (list.Children.Count == 0) list.Children.Add(Note("표시할 연결이 없습니다."));
                 }
@@ -148,7 +155,7 @@ public sealed partial class SettingsPanel
                     var related = links.Where(l => Str(l, "item") == id).ToList();
                     var affected = schedules.Where(s => Str(s, "item") == id).ToList();
                     var impact = $"연결 {related.Count}개 · 예약 {affected.Count}개";
-                    var row = new DockPanel { Margin = new Thickness(0,6,0,6) };
+                    var row = new DockPanel();
                     var text = new StackPanel();
                     var name = Note(label);
                     name.FontWeight = FontWeights.SemiBold;
@@ -193,8 +200,7 @@ public sealed partial class SettingsPanel
                         row.Children.Add(edit);
                     }
                     row.Children.Add(text);
-                    results.Children.Add(row);
-                    results.Children.Add(new Border { Height=1,Background=ThemeManager.ToBrush(_app.Theme.Current.Border) });
+                    results.Children.Add(ListCard(row));
                 }
                 if (results.Children.Count == 0) results.Children.Add(Note("표시할 비밀값이 없습니다."));
             }

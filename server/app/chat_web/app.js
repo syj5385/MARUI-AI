@@ -6034,6 +6034,8 @@ el("delete-form").addEventListener("submit", (event) => {
   const url = "/v1/improvements";
   const list = el("improvement-list"), page = el("improvements"), editor = el("improvement-editor");
   const status = el("improvement-status"), more = el("improvement-more"), reload = el("improvement-reload");
+  const subject = el("improvement-subject");
+  let editing = null;
   const field = el("improvement-input"), result = el("improvement-result");
   const save = el("improvement-save"), cancel = el("improvement-cancel");
   let generation = 0, cursor = null, submission;
@@ -6051,8 +6053,24 @@ el("delete-form").addEventListener("submit", (event) => {
       }
       for (const item of data.items) {
         const row = node("li");
-        const meta = "#" + item.id + "  ·  " + messageTime.format(item.created_at * 1000);
-        row.append(node("p", "", item.content), node("small", "", meta));
+        const title = item.title || item.content.slice(0, 50);
+        const actions = node("div", "improvement-tools");
+        const edit = window.actionIcon(node("button"), "edit", title + " 편집");
+        const remove = window.actionIcon(node("button"), "remove", title + " 삭제");
+        edit.onclick = () => compose(item);
+        remove.onclick = async () => {
+          if (!confirm("‘" + title + "’ 개선 요구사항을 삭제할까요?")) return;
+          remove.disabled = edit.disabled = true;
+          try {
+            await api(url + "/" + item.id, "DELETE");
+            if (page.open) await load();
+          } catch (error) {
+            status.textContent = describe(error);
+            remove.disabled = edit.disabled = false;
+          }
+        };
+        actions.append(edit, remove);
+        row.append(node("p", "", title), actions);
         list.append(row);
       }
       cursor = data.next_before;
@@ -6083,14 +6101,19 @@ el("delete-form").addEventListener("submit", (event) => {
   };
   reload.onclick = () => load();
   more.onclick = () => load(cursor);
-  el("improvement-new").onclick = () => {
+  el("improvement-new").onclick = () => compose(null);
+  function compose(item) {
+    editing = item;
     submission = null;
-    field.value = "";
+    el("improvement-heading").textContent = item ? "개선 요구 편집" : "개선 요구 작성";
+    save.textContent = item ? "저장" : "등록";
+    subject.value = item?.title || item?.content.slice(0, 50) || "";
+    field.value = item?.content || "";
     updateCount();
     editor.showModal();
     pushModalHistory(editor.id);
   };
-  field.oninput = updateCount;
+  subject.oninput = field.oninput = updateCount;
   function updateCount() {
     result.textContent = "";
     el("improvement-count").textContent = field.value.length + " / 1,000";
@@ -6101,24 +6124,26 @@ el("delete-form").addEventListener("submit", (event) => {
   el("improvement-form").onsubmit = async event => {
     event.preventDefault();
     if (save.disabled) return;
-    const content = field.value.trim();
-    if (!content) {
-      result.textContent = "개선할 점을 입력하세요.";
-      field.focus();
+    const title = subject.value.trim(), content = field.value.trim();
+    if (!title || !content) {
+      result.textContent = "제목과 내용을 입력하세요.";
+      (!title ? subject : field).focus();
       return;
     }
-    if (submission?.content !== content) submission = {content, request_id: newRequestId()};
-    save.disabled = cancel.disabled = field.readOnly = true;
-    result.textContent = "등록 중…";
+    if (submission?.content !== content || submission?.title !== title)
+      submission = {title, content, request_id: newRequestId()};
+    save.disabled = cancel.disabled = subject.readOnly = field.readOnly = true;
+    result.textContent = "저장 중…";
     try {
-      const saved = await api(url, "POST", submission);
-      if (!saved.id) throw new Error("등록 결과를 확인하지 못했습니다.");
+      const saved = editing ? await api(url + "/" + editing.id, "PUT", {title, content})
+                            : await api(url, "POST", submission);
+      if (!saved.id) throw new Error("저장 결과를 확인하지 못했습니다.");
       editor.close();
       void load();
     } catch (error) {
       result.textContent = describe(error);
     } finally {
-      save.disabled = cancel.disabled = field.readOnly = false;
+      save.disabled = cancel.disabled = subject.readOnly = field.readOnly = false;
     }
   };
 

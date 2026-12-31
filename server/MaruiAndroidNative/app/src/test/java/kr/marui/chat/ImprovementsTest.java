@@ -32,6 +32,17 @@ public class ImprovementsTest {
         return null;
     }
 
+    View named(View root, String label) {
+        if (label.equals(root.getContentDescription())) return root;
+        if (root instanceof ViewGroup group) {
+            for (int i=0; i<group.getChildCount(); i++) {
+                View result = named(group.getChildAt(i), label);
+                if (result != null) return result;
+            }
+        }
+        return null;
+    }
+
     View top() {
         return a.dialogs.get(a.dialogs.size() - 1).getWindow().getDecorView();
     }
@@ -47,12 +58,23 @@ public class ImprovementsTest {
                                 throws Exception {
                             if (!url.startsWith(Improvements.URL))
                                 return super.request(url, method, body, key);
+                            if ("PUT".equals(method)) {
+                                assertEquals(Improvements.URL + "/2", url);
+                                saved = obj("id", 2, "title", str((JSONObject)body,"title"), "content", str((JSONObject)body,"content"));
+                                return saved;
+                            }
+                            if ("DELETE".equals(method)) {
+                                assertEquals(Improvements.URL + "/2", url);
+                                saved = null;
+                                return obj("id",2);
+                            }
                             if ("POST".equals(method)) {
                                 assertFalse(str((JSONObject) body, "request_id").isEmpty());
                                 saved =
                                         obj(
                                                 "id",
                                                 2,
+                                                "title", str((JSONObject) body, "title"),
                                                 "created_at",
                                                 120,
                                                 "content",
@@ -84,17 +106,28 @@ public class ImprovementsTest {
             assertTrue(chat.view.findViewById(R.id.brand).performLongClick());
             await(() -> find(top(), "다른 키의 의견") != null);
             RenderTest.capture(top().findViewById(R.id.page), "board-list");
-            find(top(), "개선 요구 작성").performClick();
+            top().findViewById(R.id.newItem).performClick();
             EditText field = top().findViewById(R.id.field);
             field.setText("  ");
             find(top(), "등록").performClick();
             assertNotNull(field.getError());
             assertNull(saved);
             field.setText("목록 검색");
+            EditText content = (EditText) named(top(), "내용");
+            content.setText("세부 내용");
             find(top(), "등록").performClick();
             await(() -> a.dialogs.size() == 1 && find(top(), "목록 검색") != null);
             ((View) find(top(), "더 보기").getParent().getParent()).performClick();
             await(() -> find(top(), "다른 키의 의견") != null);
+            assertNull(find(top(), "세부 내용"));
+            named(top(), "목록 검색 편집").performClick();
+            assertEquals("세부 내용", ((EditText)named(top(),"내용")).getText().toString());
+            ((EditText)named(top(),"제목")).setText("편집 후");
+            find(top(),"저장").performClick();
+            await(() -> a.dialogs.size() == 1 && find(top(),"편집 후") != null);
+            named(top(),"편집 후 삭제").performClick();
+            find(top(),"삭제").performClick();
+            await(() -> saved == null && find(top(), "다른 키의 의견") != null);
             top().findViewById(R.id.back).performClick();
             await(() -> a.dialogs.isEmpty());
             assertEquals("기존 초안", chat.prompt.getText().toString());
@@ -137,7 +170,7 @@ public class ImprovementsTest {
             measurePanes(840);
             for (Chat pane : new Chat[] {a.primary, a.secondary}) {
                 assertTrue(pane.view.findViewById(R.id.brand).performLongClick());
-                await(() -> !a.dialogs.isEmpty() && find(top(), "개선 요구 작성") != null);
+                await(() -> !a.dialogs.isEmpty() && top().findViewById(R.id.newItem) != null);
                 top().findViewById(R.id.back).performClick();
                 await(() -> a.dialogs.isEmpty());
                 assertEquals(first, a.primary.sid());

@@ -110,6 +110,24 @@ public partial class MainWindow : Window
             ApplyLayout();
         };
         ChatShell.SizeChanged += (_, _) => ApplyLayout();
+        PreviewMouseDown += (_, e) =>
+        {
+            if (!IsConnected || e.ChangedButton is not (MouseButton.XButton1 or MouseButton.XButton2)) return;
+            if (SettingsHost.Content is SettingsPanel settings)
+            {
+                settings.MouseNavigate(e.ChangedButton);
+                e.Handled = true;
+                return;
+            }
+            if (Scrim.IsVisible && e.ChangedButton == MouseButton.XButton1)
+            {
+                CloseOverlay();
+                e.Handled = true;
+                return;
+            }
+            var pane = _secondaryChat is { IsVisible:true, IsMouseOver:true } ? _secondaryChat : _primaryChat;
+            e.Handled = pane.Traverse(e.ChangedButton == MouseButton.XButton2);
+        };
         PreviewKeyDown += (_, e) =>
         {
             if (SettingsHost.Content is SettingsPanel || e.Key is Key.ImeProcessed or Key.DeadCharProcessed) return;

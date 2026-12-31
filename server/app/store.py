@@ -76,6 +76,9 @@ class Store:
                     from .migrate_v59 import migrate
                     await migrate(self)
                     await self.run("PRAGMA user_version=59")
+            if not any(c["name"] == "title" for c in await self.all("PRAGMA table_info(improvements)")):
+                await self.run("ALTER TABLE improvements ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+                await self.run("UPDATE improvements SET title=substr(replace(replace(trim(content),char(13),' '),char(10),' '),1,50)")
             # NULL preserves the device preference for conversations created before the picker.
             if not any(c["name"] == "chat_style" for c in await self.all("PRAGMA table_info(sessions)")):
                 await self.run("ALTER TABLE sessions ADD COLUMN chat_style TEXT CHECK(chat_style IN ('original','intent'))")

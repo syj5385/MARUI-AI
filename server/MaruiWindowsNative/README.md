@@ -6,6 +6,12 @@
 
 ## Window and chat controls
 
+- Use the mouse back and forward buttons in settings. Wide layouts retain the selected category after a detail page closes. Text size does not determine the navigation width.
+- Open 개인화 Rule for personal documents. Top-level files open directly. Tool and external memory permissions remain in a separate policy document.
+- Use the two schedule filters or the add button. Task Runner shows disk usage and connection state. The friends page separates requests from shared chats.
+- Use + in 개선 요구사항 to enter a title (up to 50 characters) and content (up to 1,000). All authenticated Gateway users can edit and delete. The pencil opens the full text.
+- Conversation timestamps use Korean time. Transcript text and the composer fill the pane. Embedded cards respect the configured percentage.
+
 - Both message editors wait for IME composition to finish before accepting Enter to send. Shift+Enter inserts a line break. Active tray cards follow the main window when it moves across displays.
 
 - Open 글꼴 → 글꼴 라이선스 to read the bundled font licenses. Tool Runner shows a segmented ring for shared execution slots.

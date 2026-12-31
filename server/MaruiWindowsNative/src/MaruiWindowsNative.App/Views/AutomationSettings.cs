@@ -124,29 +124,16 @@ public sealed partial class SettingsPanel
         DockPanel.SetDock(add, Dock.Right);
         DockPanel.SetDock(refresh, Dock.Right);
         bar.Children.Add(add); bar.Children.Add(refresh);
-        var filters = new WrapPanel();
-        bar.Children.Add(filters);
+        bar.LastChildFill = false;
         panel.Children.Add(bar);
+        var filters = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2,
+            MaxWidth = 600, HorizontalAlignment = HorizontalAlignment.Stretch };
+        panel.Children.Add(filters);
         var sessionFilter = Select(filters, "", new[] { "모든 세션" }.Concat(sessions.Select(s => Str(s, "name"))),
             1 + sessions.FindIndex(s => Str(s, "session_id") == selectedSession));
-        sessionFilter.MaxWidth = 190;
+        sessionFilter.Margin = new Thickness(0,3,4,8);
         var statusFilter = Select(filters, "", new[] { "모든 상태", "활성", "일시정지" }, statusIndex);
-        if (sessions.Count > 0)
-        {
-            var speech = new StackPanel();
-            panel.Children.Add(new Expander { Header = "말로 예약하기", Content = speech });
-            var session = Select(speech, "대화 세션", sessions.Select(s => Str(s, "name", Str(s, "session_id"))));
-            var command = Field(speech, "예약 내용", "", 2000);
-            speech.Children.Add(SaveAction("예약 요청", async () =>
-            {
-                if (string.IsNullOrWhiteSpace(command.Text)) return;
-                var sid = Str(sessions[session.SelectedIndex], "session_id");
-                if (await ConfirmAsync(command.Text, "예약 요청", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-                var response = await _app.Gateway.PostAsync($"{GatewayClient.SessionsPath}/{sid}/schedules/command", Obj("text", command.Text.Trim()));
-                MaruiDialog.Show(Str(response, "message"));
-                PopPage(); ShowSchedules();
-            }));
-        }
+        statusFilter.Margin = new Thickness(4,3,0,8);
         var results = new StackPanel();
         panel.Children.Add(results);
         void Draw()

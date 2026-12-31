@@ -198,9 +198,9 @@ Gateway 이미지 빌드 시 [다국어 E5 small ONNX](https://huggingface.co/Xe
 
 ## 공유 개선 요구사항
 
-**설정 → 지원 및 피드백 → 개선 요구사항**(또는 상단 고양이 아이콘 길게 누르기)을 누르면 모든 Gateway 키 사용자가 공유하는 목록이 최신순으로 열립니다. **개선 요구 작성**을 누르고 내용을 입력한 뒤 **등록**을 누르세요. 목록에는 글 번호와 내용, 등록 시각만 표시됩니다. 개인정보나 키는 적지 마세요.
+Open **설정 → 지원 및 피드백 → 개선 요구사항**. Select **+** to enter a title (1–50 characters) and content (1–1,000 characters). Cards show only the title. Any authenticated Gateway user can open the pencil to read and edit an entry or confirm deletion with the trash icon. Never post credentials or personal data. The author stays hidden. Older entries retain their content and get a title from the first 50 characters.
 
-한 번에 1,000자까지 작성할 수 있습니다. 새로고침으로 최신 글을 확인하고 **더 보기**로 이전 글을 읽을 수 있습니다. 뒤로 가면 원래 대화와 초안으로 돌아갑니다. 상단 고양이 아이콘을 짧게 눌러도 별도 동작하지 않습니다.
+In **설정 → 대화 세션 → 개인화 Rule**, edit the key's personal instructions and memory files. **도구 승인과 외부 기억 권한** controls access policy separately.
 
 글은 대화와 별개로 저장되며 작성한 키를 폐기하면 함께 삭제됩니다. 대화 내용은 자동으로 게시되지 않습니다.
 
