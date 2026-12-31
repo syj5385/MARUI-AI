@@ -27,3 +27,12 @@ CREATE TABLE IF NOT EXISTS external_cards(
     job TEXT PRIMARY KEY REFERENCES external_jobs(id) ON DELETE CASCADE,
     title TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS development_models(
+    owner TEXT NOT NULL,
+    worker TEXT NOT NULL,
+    catalog TEXT NOT NULL,
+    overrides TEXT NOT NULL DEFAULT '{}',
+    revision TEXT NOT NULL,
+    PRIMARY KEY(owner,worker),
+    FOREIGN KEY(owner,worker) REFERENCES external_workers(owner,name) ON DELETE CASCADE
+);

@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 from fastapi import Header, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from . import development_models as dm
 from .general_instructions import general_session_message
 from .skill_runtime import tool_spec
 from .store import digest, encoded, uid
@@ -78,7 +79,9 @@ class Completion(Lease):
 
 
 class Command(Strict):
-    action: Literal["workers", "start", "list", "status", "logs", "cancel", "resume", "diagnose"]
+    action: Literal[
+        "models", "set_model", "workers", "start", "list", "status", "logs", "cancel", "resume", "diagnose"
+    ]
     worker: Slug | None = None
     kind: Slug | None = None
     title: str | None = Field(None, min_length=1, max_length=80)
@@ -86,11 +89,19 @@ class Command(Strict):
     job_id: str | None = None
     turn_id: str | None = None
     expected_attempt: Attempt | None = None
+    role: dm.Role | None = None
+    model: dm.ModelID | None = None
+    effort: dm.Effort | None = None
+    revision: str | None = None
+    reset: bool = False
 
 
 SPEC = tool_spec(
     NAME,
     (
+        "For development model preferences use models first. Only on explicit request call set_model with "
+        "revision and role (analysis, edit, pr, review) plus model and/or effort. Use reset=true with revision "
+        "to restore all recommendations or include role for one. Re-read on conflict. Tests use their implementation model. Gateway posts a detailed final report automatically. "
         "Manage a private chat's external jobs. workers lists connected capabilities. For an explicit "
         "request start once with worker, kind and a sanitized task. Never forward credentials or raw logs. "
         "For marui-review/edit/pr include a concise Korean title. The live development card is automatic. Do not create a second card or poll. "
@@ -162,14 +173,18 @@ async def finish(db, job, status, summary, url=None, receipt=None):
     from .scheduled_tools import note
 
     now = time.time()
+    card = await db.one("SELECT title FROM external_cards WHERE job=?", (job["id"],))
+    accessible = await valid(db, job)
     result = {"summary": summary, "url": url}
+    if card and accessible:
+        result["reported_in_chat"] = True
     await db.run(
         """UPDATE external_jobs SET status=?,result=?,receipt=?,updated=?,deadline=NULL,
         lease_hash=NULL WHERE id=?""",
         (status, encoded(result), receipt, now, job["id"]),
     )
     await event(db, job, status, encoded(result))
-    if await valid(db, job):
+    if accessible:
         labels = {
             "completed": "완료",
             "cancelled": "취소 완료",
@@ -180,12 +195,12 @@ async def finish(db, job, status, summary, url=None, receipt=None):
         message = f"**{job['id']} · {labels[status]}** ({job['attempt']}차)\n\n{summary}"
         if url:
             message += f"\n\n[결과 열기]({url})"
-        if await db.one("SELECT 1 FROM external_cards WHERE job=?", (job["id"],)):
-            from . import external_card
-
-            await external_card.notify(db, job, labels[status], now)
-        else:
-            await note(db, job["sid"], "message", message, now)
+        if card:
+            title = re.sub(r"[\r\n*\[\]<>]", " ", card["title"])
+            message = f"**{title} · {labels[status]}** ({job['attempt']}차)\n\n{summary}"
+            if url:
+                message += f"\n\n[PR 열기]({url})"
+        await note(db, job["sid"], "message", message, now)
         await db.run("UPDATE sessions SET updated_at=? WHERE session_id=?", (now, job["sid"]))
 
 
@@ -236,6 +251,14 @@ async def workers(db, owner):
 async def command(db, owner, sid, origin, cmd):
     await authorize(db, owner, sid)
     action = cmd.action
+    if action == "models":
+        config = await dm.settings(db, owner)
+        check(config, "worker_unavailable", 404)
+        return config
+    if action == "set_model":
+        return await dm.update(
+            db, owner, dm.Update.model_validate(cmd.model_dump(include=set(dm.Update.model_fields)))
+        )
     if action == "diagnose":
         check(cmd.turn_id and await db.one(SCOPE, (sid, owner, cmd.turn_id)), "turn_not_found", 404)
         info = await db.one(
@@ -380,13 +403,26 @@ async def claim(db, w):
         if not await valid(db, job) or job["kind"] not in json.loads(w["kinds"]):
             await finish(db, job, "blocked", "원래 대화 또는 실행 권한을 확인할 수 없습니다.")
             continue
+        selected = {}
+        if w["name"] == dm.WORKER and job["kind"] in dm.KINDS:
+            config = await dm.settings(db, w["owner"])
+            if config:
+                selected = dm.for_job(config, job["kind"])
+                if any(not p["supported"] for p in config["profiles"] if p["role"] in selected):
+                    await finish(
+                        db,
+                        job,
+                        "failed",
+                        "지원되지 않는 개발 모델 설정입니다. 일반 설정에서 모델과 추론 강도를 확인하세요.",
+                    )
+                    continue
         token = secrets.token_urlsafe(32)
         await db.run(
             """UPDATE external_jobs SET status='running',lease_hash=?,deadline=?,updated=?
             WHERE id=?""",
             (digest(token), now + LEASE, now, job["id"]),
         )
-        await event(db, job, "claimed")
+        await event(db, job, "claimed", encoded(selected) if selected else None)
         return {
             "job": {
                 "job_id": job["id"],
@@ -395,6 +431,7 @@ async def claim(db, w):
                 "task": job["task"],
                 "lease": token,
                 "lease_seconds": LEASE,
+                **({"profiles": selected} if selected else {}),
             }
         }
     return {"job": None}
@@ -478,6 +515,23 @@ async def agent_tool(service, turn, signal, args):
     try:
         cmd = Command.model_validate(args)
         owner, sid, tid = turn["owner_id"], turn["session_id"], turn["turn_id"]
+        if cmd.action == "set_model":
+            update = dm.Update.model_validate(cmd.model_dump(include=set(dm.Update.model_fields)))
+            async with db.lock:
+                await authorize(db, owner, sid)
+                current = await dm.settings(db, owner)
+                check(current and current["revision"] == update.revision, "development_models_changed")
+            details = update.model_dump(exclude={"revision"}, exclude_none=True)
+            request = {
+                "single_use": True,
+                "scheduled_operation": True,
+                "title": "개발 작업 모델 설정 변경",
+                "details": encoded(details),
+            }
+            if not await service.approvals.request(
+                turn, signal, request, scope="general", tool={"kind": NAME, "rawInput": details}
+            ):
+                return tool_policy.denied()
         if cmd.action in ("start", "resume"):
             async with db.lock:
                 await authorize(db, owner, sid)
@@ -610,14 +664,31 @@ def routes(app, service, owner_dep, error):
             Command(action=action, job_id=jid, expected_attempt=body.expected_attempt),
         )
 
+    @app.get(dm.PATH)
+    async def get_development_models(who=owner_dep):
+        return await execute(dm.settings, who["owner_id"]) or {}
+
+    @app.put(dm.PATH)
+    async def set_development_models(body: dm.Update, who=owner_dep):
+        return await execute(dm.update, who["owner_id"], body)
+
     async def process(db, auth, jid=None, body=None):
         identity = await worker_identity(db, auth)
-        return await claim(db, identity) if jid is None else await report(db, identity, jid, body)
+        if jid is not None:
+            return await report(db, identity, jid, body)
+        if body is not None:
+            await dm.advertise(db, identity, body.development)
+        result = await claim(db, identity)
+        if body is not None:
+            result["development"] = await dm.settings(db, identity["owner"])
+        return result
 
     @app.post(worker + "/claim")
-    async def claim_external_job(response: Response, authorization: str = Header("")):
+    async def claim_external_job(
+        response: Response, body: dm.Advertise | None = None, authorization: str = Header("")
+    ):
         response.headers["Cache-Control"] = "no-store"
-        return await execute(process, authorization)
+        return await execute(process, authorization, body=body)
 
     @app.post(worker + "/jobs/{jid}/heartbeat")
     async def heartbeat_external_job(jid: str, body: Lease, authorization: str = Header("")):

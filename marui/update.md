@@ -4,6 +4,8 @@
 
 ## 2027-01-01 (KST)
 
+- Select development models in assistant settings and display the detailed report below the card.
+
 - Show live development progress and cancellation in 마루이랑 대화 using the bundled shared card and a session-bound native bridge.
 
 ## 2026-12-31 (KST)

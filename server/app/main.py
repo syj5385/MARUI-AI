@@ -77,7 +77,7 @@ CHAT_PERMISSIONS_PATH = "/v1/settings/workspace-permissions"
 CHAT_MEMORY_PATH = "/v1/settings/memory"
 SKILLS_BODY_LIMIT = 1024 * 1024
 LIBRARY_PATHS = {library_ui.SESSIONS, library_ui.SOURCE, "/v1/tool-library/first-use","/v1/tool-library/approval","/v1/tool-library/sdk","/v1/tool-library/packages",vault.PATH,tool_diagnostics.PATH,"/v1/tool-library/proposals",tool_optimization.PATH, "/v1/tool-library/shares", "/v1/tool-library/rules", "/v1/tool-library/retest", "/v1/tool-library", "/v1/tool-library/history", "/v1/tool-library/restore"}
-CHAT_COOKIE_PATHS = {CHAT_GENERAL_SETTINGS_PATH + "/network", "/v1/settings/first-setup", "/v1/settings/lab", "/v1/friends", CHAT_GENERAL_SETTINGS_PATH+"/storage", *LIBRARY_PATHS, "/v1/improvements", "/v1/skills/export", CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH + "/attachment-limit",
+CHAT_COOKIE_PATHS = {"/v1/settings/development-models", CHAT_GENERAL_SETTINGS_PATH + "/network", "/v1/settings/first-setup", "/v1/settings/lab", "/v1/friends", CHAT_GENERAL_SETTINGS_PATH+"/storage", *LIBRARY_PATHS, "/v1/improvements", "/v1/skills/export", CHAT_SKILLS_PATH, CHAT_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH, CHAT_GENERAL_SETTINGS_PATH + "/attachment-limit",
                      CHAT_MEMORY_PATH, MEMORY_LANGUAGE_PATH, CHAT_PERMISSIONS_PATH, CHAT_TOOL_APPROVAL_PATH,
                      "/v1/backend-usage", "/v1/capabilities", "/v1/models", "/v1/antigravity/models", "/v1/claude/models", "/v1/sessions"}
 TTS_DEFAULT_VOICE = "ko-KR-SunHiNeural"
@@ -2179,6 +2179,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if not await db.one("SELECT 1 FROM clients WHERE owner_id=? AND enabled=1", (who["owner_id"],)):
                 raise ApiError("invalid_api_key", 401)
             view = await general_settings_view(who["owner_id"])
+            from . import development_models
+            if config := await development_models.settings(db, who["owner_id"]):
+                view["development_models"] = config
             if who["role"] == "operator":
                 view["manage_network"] = True
             return view
@@ -2217,6 +2220,9 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             if update_aux:
                 service.classifiers.discard_intent(who["owner_id"])
             view = await general_settings_view(who["owner_id"])
+            from . import development_models
+            if config := await development_models.settings(db, who["owner_id"]):
+                view["development_models"] = config
             if who["role"] == "operator":
                 view["manage_network"] = True
             return view

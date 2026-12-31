@@ -709,6 +709,8 @@ public sealed partial class SettingsPanel : UserControl
         }
         Model("default", "일반 대화", "자동 기본값");
         Model("auxiliary", "보조 모델", "주 모델 따르기");
+        if (cfg["development_models"] is JsonObject development)
+            AddDevelopmentModels(panel, development);
     });
 
     private TextBlock Note(string text) => new()

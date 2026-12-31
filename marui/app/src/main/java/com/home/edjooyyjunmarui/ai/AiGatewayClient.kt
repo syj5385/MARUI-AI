@@ -327,6 +327,12 @@ class AiGatewayClient(verifyGatewayCertificate: Boolean = false) {
         }
     }
 
+    internal suspend fun developmentModels(base: String, key: String, patch: JSONObject? = null): JSONObject =
+        withContext(Dispatchers.IO) {
+            JSONObject(executeRequest(if (patch == null) "GET" else "PUT",
+                base.trimEnd('/') + "/v1/settings/development-models", key, patch?.toString()))
+        }
+
     internal suspend fun developmentState(base: String, key: String, path: String, body: JSONObject?) =
         withContext(Dispatchers.IO) {
             JSONObject(executeRequest(if (body == null) "GET" else "PUT",

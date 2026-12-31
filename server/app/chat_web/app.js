@@ -98,6 +98,8 @@ const errors = {
   session_requires_resume: "이 대화를 재개한 뒤 다시 보내세요.",
   memory_version_conflict: "장기기억이 다른 곳에서 변경됐습니다. 다시 불러오세요.",
   session_busy: "이 대화에서 이미 답변을 생성 중입니다.",
+  invalid_model_effort: "Mac이 지원하는 모델과 추론 강도를 선택하세요.",
+  development_models_changed: "다른 곳에서 설정이 변경됐습니다. 최신 설정을 확인하세요.",
   unsupported_reasoning_effort: "이 모델이 지원하는 추론 수준을 선택하세요.",
   antigravity_option_unavailable: "이 모델이 지원하는 설정을 다시 선택하세요.",
   model_image_input_unsupported: "사진이나 동영상을 보내려면 이미지 입력을 지원하는 모델을 선택하세요.",
@@ -7532,7 +7534,69 @@ async function networkRequest(save) {
   }
 }
 
+let developmentForm;
+const developmentPath = "/v1/settings/development-models";
+
+function renderDevelopmentModels(config, feedback = "", error = false) {
+  developmentForm?.abort();
+  developmentForm = new AbortController();
+  const {signal} = developmentForm;
+  const section = el("development-settings"), fields = el("development-fields");
+  fields.replaceChildren();
+  section.hidden = !config?.profiles?.length;
+  if (section.hidden) return;
+  const reset = el("development-reset");
+  reset.disabled = false;
+  notice("development-feedback", feedback, error);
+
+  async function save(change, id) {
+    if (signal.aborted || reset.disabled) return;
+    for (const control of section.querySelectorAll("select,button")) control.disabled = true;
+    notice("development-feedback", "저장 중…");
+    let next = config, message = "저장했습니다. 다음 실행부터 적용됩니다.", failed = false;
+    try {
+      next = await api(developmentPath, "PUT", {revision:config.revision,...change});
+    } catch (e) {
+      failed = true;
+      message = e.status === 409 ? "다른 곳에서 설정을 변경했습니다. 최신 값을 확인하세요." : describe(e);
+      if (e.status === 409) next = await api(developmentPath).catch(() => config);
+    }
+    if (signal.aborted) return;
+    renderDevelopmentModels(next, message, failed);
+    el(id)?.focus({preventScroll:true});
+  }
+  reset.addEventListener("click", () => save({reset:true}, reset.id), {signal});
+  for (const profile of config.profiles) {
+    const {role, label, model, effort} = profile;
+    const group = node("section", "model-channel");
+    const pair = node("div", "default-model-fields");
+    group.append(node("h4","",label), pair);
+    fields.append(group);
+    function picker(key, title, values, selected, onChange) {
+      const box = node("div", "default-model-field");
+      const select = node("select");
+      select.id = "development-" + role + "-" + key;
+      const name = node("label", "", title);
+      name.htmlFor = select.id;
+      if (!values.includes(selected)) select.add(new Option(selected+" (지원 종료)", selected, true, true));
+      for (const v of values) select.add(new Option(v,v));
+      select.value = selected;
+      box.append(name,select);
+      pair.append(box);
+      bindDropdown(select,signal);
+      select.addEventListener("change", () => save({role,...onChange(select.value)},select.id+"-trigger"),{signal});
+    }
+    picker("model","모델",config.models.map(m=>m.id),model,value=>{
+      const levels = config.models.find(m=>m.id===value).efforts;
+      return {model:value,effort:levels.includes(effort)?effort:levels[0]};
+    });
+    picker("effort","추론 강도",config.models.find(m=>m.id===model)?.efforts||[],effort,value=>({effort:value}));
+    if (!profile.supported) group.append(node("p","feedback","지원 모델을 다시 선택하세요."));
+  }
+}
+
 async function loadCommonSettings() {
+  renderDevelopmentModels(null);
   closeNetworkEditor();
   el("network-open").hidden = true;
   renderPwaInstallSection();
@@ -7542,6 +7606,7 @@ async function loadCommonSettings() {
     const data = await api("/v1/settings/general");
     notice("common-settings-status");
     el("network-open").hidden = !data.manage_network;
+    renderDevelopmentModels(data.development_models);
     renderCommonSettings(data);
   } catch (error) {
     notice("common-settings-status", describe(error), true);

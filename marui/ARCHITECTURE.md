@@ -213,3 +213,5 @@ app/src/main/
 ## Live development cards
 
 Marui Developer opens a live progress card in the original chat. Use 작업 기록 to inspect stages. Select 작업 취소 and confirm to request a stop before publication. Wait for cancellation to be acknowledged. Ask in the original chat to resume. The same card displays the verified PR link after publication.
+
+In assistant settings, use 개발 작업 모델 to select separate models and reasoning levels for analysis, local edits, PR implementation and independent review. The registered Mac supplies the supported choices. Changes apply on the next start or resume. 추천값 복원 resets all four. The chat also shows a detailed result.

@@ -27,6 +27,13 @@ internal class DevelopmentCard(
     private var released = false
     private var verifiedPr = ""
     private var revision = 0
+    private var lastReport = ""
+    private var showReport: ((String) -> Unit)? = null
+
+    fun bindReport(show: (String) -> Unit) {
+        showReport = show
+        show(lastReport)
+    }
 
     init {
         require(PATH.matches(path))
@@ -100,6 +107,11 @@ internal class DevelopmentCard(
                     if (body == null) {
                         val state = reply.getJSONObject("state")
                         verifiedPr = state.optJSONObject("result")?.optString("url").orEmpty()
+                        val result = state.optJSONObject("result")
+                        if (!released && result?.optBoolean("reported_in_chat") == true) {
+                            lastReport = result.optString("summary")
+                            showReport?.invoke(lastReport)
+                        }
                         state.toString()
                     } else "true"
                 }
@@ -112,6 +124,7 @@ internal class DevelopmentCard(
 
     fun release() {
         released = true
+        showReport = null
         removeJavascriptInterface("JobHost")
         destroy()
     }
