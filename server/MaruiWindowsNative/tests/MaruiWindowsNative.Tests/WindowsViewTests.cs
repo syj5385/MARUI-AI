@@ -975,6 +975,9 @@ public class WindowsViewTests
             CheckTrayNotifications(app, theme, Flush);
             typeof(DesktopApp).GetProperty("KeyStore")!.SetValue(app, new DpapiKeyStore(root.FullName));
             CheckSystemFrame(app, Flush);
+            window.Hide();
+            Flush();
+            CheckTrayMenu(app, Flush);
         }
         finally
         {
@@ -1068,6 +1071,81 @@ public class WindowsViewTests
         Assert.False(ChatPaneControl.ShouldSubmit(editor, Input.Key.Enter, Input.ModifierKeys.Shift, false));
         Assert.False(ChatPaneControl.ShouldSubmit(editor, Input.Key.Enter, Input.ModifierKeys.None, true));
         editor.Text = original;
+    }
+
+    private static void CheckTrayMenu(TestApp app, Action flush)
+    {
+        bool failOnce = false, online = true;
+        int opens = 0, pins = 0, attempts = 0;
+        bool Online()
+        {
+            attempts++;
+            if (!failOnce) return online;
+            failOnce = false;
+            throw new InvalidOperationException("Simulated interrupted tray setup");
+        }
+        using var tray = new TrayIconManager(Online, () => false, () => true);
+        tray.OpenRequested += () => opens++;
+        tray.TogglePinRequested += () => pins++;
+        var right = new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Right, 1, 0, 0, 0);
+        var left = new System.Windows.Forms.MouseEventArgs(System.Windows.Forms.MouseButtons.Left, 1, 0, 0, 0);
+        void RightClick() => tray.OnMouseUp(null, right);
+        TrayPopupWindow Menu()
+        {
+            flush();
+            var popup = Assert.Single(app.Windows.OfType<TrayPopupWindow>());
+            Assert.True(popup.IsVisible && popup.Topmost && !popup.ShowInTaskbar);
+            Assert.True(popup.ActualWidth > 0 && popup.ActualHeight > 0);
+            Assert.Equal(online ? "온라인" : "오프라인", ((TextBlock)popup.FindName("StatusBadge")).Text);
+            Assert.False(app.MainWindow.IsVisible);
+            return popup;
+        }
+        RightClick();
+        var first = Menu();
+        Snapshot(first, "tray-popup");
+        // Simulate Explorer taking activation while the next popup is opening.
+        RightClick();
+        app.MainWindow.Show();
+        app.MainWindow.Activate();
+        app.MainWindow.Hide();
+        Menu();
+        RightClick();
+        RightClick();
+        var latest = Menu();
+        Assert.False(first.IsVisible);
+        ((Button)latest.FindName("PinBtn")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        flush();
+        Assert.Equal(1, pins);
+        Assert.Empty(app.Windows.OfType<TrayPopupWindow>());
+
+        online = false;
+        tray.RestoreIcon(null, EventArgs.Empty);
+        RightClick();
+        var restored = Menu();
+        restored.RaiseEvent(new Input.KeyEventArgs(Input.Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(restored)!, 0, Input.Key.Escape)
+            { RoutedEvent = Input.Keyboard.PreviewKeyDownEvent });
+        flush();
+        Assert.Empty(app.Windows.OfType<TrayPopupWindow>());
+
+        int previous = attempts;
+        failOnce = true;
+        RightClick();
+        var recovered = Menu();
+        Assert.Equal(previous + 2, attempts);
+        ((Button)recovered.FindName("OpenBtn")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        flush();
+        Assert.Equal(1,opens);
+        tray.OnMouseUp(null,left);
+        flush();
+        Assert.Equal(2,opens);
+
+        failOnce = true;
+        RightClick();
+        tray.Dispose();
+        RightClick();
+        flush();
+        Assert.Empty(app.Windows.OfType<TrayPopupWindow>());
     }
 
     private static void CheckTrayNotifications(TestApp app, ThemeManager theme, Action flush)

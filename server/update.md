@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Windows tray menu recovery
+
+- Handle right-button release directly, keep only the latest popup and allow Explorer to finish transferring focus before dismissing the menu. Retry one failed open and cancel stale work on exit.
+- Re-register the icon after resume, unlock or remote reconnection. Check repeated menu opens, hidden-window use, Escape, icon re-registration and a simulated failure on the Windows runner.
+- This Windows-only change leaves the Gateway, Android, web, model instructions and tools unchanged.
+
 ### Windows 11 main window frame
 
 - Use the Windows 11 desktop compositor for the main window border, corners and shadow. Remove the overlapping WPF frame and custom clipping region. Keep the app title bar, buttons and theme.

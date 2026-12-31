@@ -20,8 +20,30 @@ public partial class TrayPopupWindow : Window
         UpdateToggleText(NotifyStateText, notifyEnabled);
         UpdateToggleText(AutoStartStateText, autoStartEnabled);
 
-        Loaded += (_,_)=>OpenBtn.Focus();
-        Deactivated += (_, _) => SafeClose();
+        // Explorer can briefly take activation back while its overflow panel
+        // closes. Let that handoff finish before arming normal dismissal.
+        bool opening = true;
+        Loaded += (_, _) => Dispatcher.InvokeAsync(() =>
+        {
+            if (!IsVisible) return;
+            if (!IsActive) Activate();
+            opening = false;
+            if (IsActive) OpenBtn.Focus();
+            else
+            {
+                // If Windows denies activation, Deactivated will never fire.
+                // Leave the menu clickable but don't strand a topmost window.
+                var expiry = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+                expiry.Tick += (_, _) => { if (!IsActive && !IsMouseOver) SafeClose(); };
+                Activated += (_, _) => expiry.Stop();
+                Closed += (_, _) => expiry.Stop();
+                expiry.Start();
+            }
+        }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+        Deactivated += (_, _) =>
+        {
+            if (!opening) SafeClose();
+        };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) { e.Handled=true; SafeClose(); return; }
