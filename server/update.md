@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Memo card input focus
+
+The shared HTML preview draws the focus outline inside text, date and select fields so narrow forms keep both sides visible. Button focus is unchanged.
+
+Chromium checked the web sandbox and Android and Windows preview templates at 280 and 844 px in light and dark modes. The Gateway inline preview test passed. Native devices were not tested. Agent instructions and tools are unchanged.
+
 ### Restore the left timeline
 
 Web, Android and Windows show the left timeline and the follow-up line again. Select the summary to collapse (＋) or expand (−) replies. Chips and messages keep the narrower right margin.
