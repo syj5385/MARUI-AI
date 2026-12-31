@@ -30,6 +30,11 @@ DETAILS = {
     "gateway.file.move": ("파일을 다른 경로로 옮깁니다.", "최신 토큰과 원본 상태를 확인합니다. 대상 파일을 덮어쓰지 않습니다."),
     "gateway.file.delete": ("파일을 휴지통으로 옮깁니다.", "최신 토큰과 원본 상태를 확인합니다. 파일을 영구 삭제하지 않습니다."),
     "gateway.file.attach": ("작업공간의 파일을 현재 응답에 첨부합니다.", "경로와 최신 토큰이 필요합니다. 파일명은 180자까지이며 숨김 이름과 카드 정의는 제외합니다. 동명 다운로드는 번호를 붙이고 최종 다운로드가 6개 이상이면 ZIP으로 묶습니다."),
+    "gateway.memory.list": ("기억문서 목록 조회", "목록 권한이 있는 기존 파일만 표시합니다."),
+    "gateway.memory.read": ("기억문서 읽기", "한 번에 최대 4,096자를 읽습니다."),
+    "gateway.memory.append": ("기억문서 끝에 추가", "기존 원문 뒤에 입력한 내용을 붙입니다."),
+    "gateway.memory.create": ("기억문서 생성", "설명 머리말이 있는 새 문서만 작성합니다."),
+    "gateway.memory.update": ("기억문서 수정", "읽은 버전과 현재 버전이 같아야 저장합니다."),
     "gateway.state.get": ("저장된 JSON 값과 버전을 읽습니다.", "버전을 생략하면 최신 값을 읽습니다. 삭제된 버전은 값이 비어 있습니다."),
     "gateway.state.put": ("JSON 객체를 저장하고 새 버전 번호를 받습니다.", "처음에는 버전 0을 지정합니다. 수정 시 현재 버전이 다르면 저장하지 않습니다."),
     "gateway.state.delete": ("저장한 값을 삭제하고 이력을 남깁니다.", "현재 버전이 일치해야 합니다. 삭제 기록도 새 버전으로 계산합니다."),
@@ -51,7 +56,9 @@ def items(checks):
         if name in caps.GENERAL:
             channels.append("일반 대화")
         scope = None
-        if name in caps.STATE:
+        if name in caps.MEMORY:
+            scope = "개인 일반 대화에서 키 관리자가 도구 버전과 작업별로 허용한 knowledge/ 문서만 사용합니다."
+        elif name in caps.STATE:
             scope = "기본은 현재 세션입니다. 도구 단위로 세션 간 공유하거나 일반 대화에서 같은 키의 도구끼리 공유할 수 있습니다. 비밀값은 저장하지 마세요."
         elif name in caps.SQLITE:
             scope = "같은 Gateway 키의 일반 도구가 공유합니다."

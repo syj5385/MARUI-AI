@@ -1118,3 +1118,9 @@ Android 네이티브 앱의 **설정 → 예약 및 자동 메시지 → 예약 
 **예약 실행 내역**에서 회차별 결과를 확인하세요. 스마트폰 탭에서 이 기기의 결과만 읽거나 삭제할 수 있습니다. 결과를 삭제해도 예약과 수집 원본은 유지됩니다. 스마트폰 결과는 해당 데이터의 보관 기간을 따릅니다. 두 종류를 함께 조회하면 더 짧은 기간이 적용됩니다.
 
 Android 네이티브 앱의 설정에서 앱 알림, SMS와 MMS 텍스트 수집을 선택하고 키별 AI 권한을 설정합니다. 이 기기의 일반 대화에서 “오늘 받은 문자 보여줘”처럼 바로 요청하세요. 원문은 답변의 **이 기기에서 기록 보기**에서 확인하고, 삭제는 단말에서 대상을 확인합니다. 첫 조회 후 해당 대화 전체가 기기 전용이 됩니다. 공유 대화, 웹에서는 사용할 수 없습니다. [설정 방법과 지원 범위](docs/MOBILE_IMPLEMENTATION.md)를 확인하세요.
+
+### Private knowledge in library tools
+
+Open /keys → 도구 연결 관리, expand a trusted tool, enter an exact path such as `knowledge/운동기록.md`, select operations and press the check icon. Grants bind the key and tool version. Recheck them after code changes. Grant append alone for an existing log. Reading exposes the file to the tool, including tools capable of network access. No grants are installed by default.
+
+See [Knowledge SDK](docs/GUIDEBOOK/gatewaySDK.md) for card submission, version checks and retry behavior.

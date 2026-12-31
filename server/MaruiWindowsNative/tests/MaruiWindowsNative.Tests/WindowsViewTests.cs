@@ -139,7 +139,7 @@ public class WindowsViewTests
                 "/v1/tool-library/sessions" or "/v1/tool-library/shares" or "/v1/tool-library/diagnostics" => """{"items":[]}""",
                 "/v1/tool-library/sdk" => """{"items":[{"kind":"builtin","name":"gateway.demo.read","description":"SDK 예제","channels":["general"],"contract":"read()"},{"kind":"builtin","name":"gateway.files.list","summary":"파일"}]}""",
                 "/v1/tool-library" => """{"tools":[{"id":"example","name":"샘플 도구","kind":"script","configurable":true}],"configuration":{"rules":{}}}""",
-                "/v1/skills" => """{"revision":2,"skills":[{"name":"분석 스킬","id":"one","content":"# Skill"}]}""",
+                "/v1/skills" => """{"revision":2,"skills":[{"name":"분석 스킬","id":"one","content":"# Skill","files":[{"path":"scripts/convert.py","content":"pass"}]}]}""",
                 "/v1/tool-library/vault" => """{"items":[{"id":"one","label":"연습 계정","category":"일반","fields":[]}],"links":[{"tool_id":"link","target":"보관함 항목","item":"one","mode":"ask","scope":"general"}],"tools":[{"id":"link","name":"예시 도구","scopes":[{"id":"general"}]}],"revision":"fixture"}""",
                 "/v1/settings/general/runner/execution" => """{"slots":6,"occupied":3,"waiting":2,"oldest_seconds":122}""",
                 "/v1/settings/general/storage" => """{"chat":42,"sessions":[],"workspace":24}""",
@@ -1015,6 +1015,21 @@ public class WindowsViewTests
                         ClickChip(Find<Button>(settings).Single(b=>Equals(b.Content,tab)));
                         Assert.DoesNotContain(Find<TextBlock>(settings),b=>b.Text.StartsWith("조회 실패"));
                     }
+                    Button SkillRow(string title) => Find<Button>(settings).Single(b =>
+                        System.Windows.Automation.AutomationProperties.GetName(b) == title);
+                    ClickChip(SkillRow("분석 스킬"));
+                    var detailRows = new[] { "SKILL.md", "scripts/convert.py", "+ 파일 추가", "표준 ZIP 내보내기", "마루이 백업" }
+                        .Select(SkillRow).ToArray();
+                    foreach (int index in new[] { 0, 1 })
+                        Assert.Single(detailRows.Select(b => ((DockPanel)b.Content).Children[index]
+                            .TranslatePoint(new Point(), settings).X).Distinct());
+                    Assert.Contains(Find<Button>(settings), b => Equals(b.Content, "스킬 삭제"));
+                    Assert.Contains(Find<Button>(settings), b => Equals(b.Content, "스킬 저장"));
+                    Snapshot(surface, "skill-detail");
+                    ClickChip(detailRows[1]);
+                    Assert.Contains(Find<Button>(settings), b => Equals(b.Content, "파일 삭제"));
+                    settings.Back(); Flush();
+                    settings.Back(); Flush();
                 }
                 if (menu=="Task Runner")
                 {

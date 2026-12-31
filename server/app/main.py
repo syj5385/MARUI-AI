@@ -1367,6 +1367,21 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("key_edit_forbidden", 409)
         return await packages.load(db, owner_id)
 
+    @app.get("/v1/admin/keys/{owner_id}/memory-grants")
+    async def memory_grants(owner_id: str, _=ConsoleAdmin):
+        from . import tool_memory
+        async with db.lock:
+            return await tool_memory.settings(db, owner_id, await key_skills(owner_id))
+
+    @app.put("/v1/admin/keys/{owner_id}/memory-grants")
+    async def save_memory_grants(owner_id: str, body: dict, _=ConsoleAdmin):
+        from . import tool_memory
+        try:
+            async with db.tx():
+                return await tool_memory.settings(db, owner_id, await key_skills(owner_id), body)
+        except (SheetsMcpError, ServiceMemoryError) as exc:
+            raise ApiError(exc.code, 409 if exc.code == "memory_grants_conflict" else 422) from None
+
     def skill_files(entry, previous):
         files = [file.model_dump(exclude_none=True) for file in entry.files] if entry.files is not None else previous
         paths = {file["path"].casefold() for file in files}

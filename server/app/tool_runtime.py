@@ -604,6 +604,9 @@ class Runtime:
                             elif op["operation"] in tool_capabilities.SQLITE:
                                 from . import tool_sqlite
                                 value=await tool_sqlite.apply(self.db,fresh,op["operation"],op["arguments"])
+                            elif op["operation"] in tool_capabilities.MEMORY:
+                                from . import tool_memory
+                                value=await tool_memory.apply(self.db,fresh,op["operation"],op["arguments"])
                             elif op["operation"] in tool_capabilities.STATE:
                                 from . import tool_data
                                 value=await tool_data.apply(self.db,fresh,op["operation"],op["arguments"])

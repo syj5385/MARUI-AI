@@ -4,6 +4,11 @@
 
 ## 2026-12-31 (KST)
 
+### Knowledge SDK and Windows skill details
+
+- Registered tools can list, read, create, append and update explicitly granted knowledge documents in private general chats. Key administrators control grants by tool version, file and operation. Card retries return the original receipt. Existing personal instructions are preserved.
+- Windows skill details align file and export rows, move file actions into the detail view and keep save and delete in the footer.
+
 ### Per-key Tool Runner memory
 
 - Existing and new keys default to 1 GiB per job. Administrators can select 1, 2 or 3 GiB at issue or edit. The controller captures this value when a job acquires its slot. Reduced headroom can lower concurrency. Ubuntu RAM and ongoing jobs are independent.

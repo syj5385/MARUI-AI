@@ -504,6 +504,19 @@ public sealed partial class SettingsPanel
         var name = Field(panel, "스킬 이름", Str(skill, "name"), 80);
         if (skill["files"] is null) skill["files"] = new JsonArray();
         var files = skill["files"]!.AsArray();
+        Button DetailRow(string title, Action open)
+        {
+            var row = MenuRow(title, open);
+            row.Padding = new Thickness(0, 4, 8, 4);
+            var arrow = (TextBlock)((DockPanel)row.Content).Children[0];
+            arrow.VerticalAlignment = VerticalAlignment.Center;
+            arrow.Margin = new Thickness(12, 0, 0, 0);
+            arrow.SetResourceReference(ForegroundProperty, "TextMutedBrush");
+            return row;
+        }
+        var heading = Note("파일");
+        heading.FontWeight = FontWeights.SemiBold;
+        panel.Children.Add(heading);
         var tree = new StackPanel();
         panel.Children.Add(tree);
         void Draw()
@@ -511,63 +524,67 @@ public sealed partial class SettingsPanel
             tree.Children.Clear();
             void FileEntry(JsonObject entry, string path)
             {
-                var row = new DockPanel();
-                if (entry != skill)
+                tree.Children.Add(DetailRow(path, () =>
                 {
-                    var del = MaruiDialog.Button("삭제", () => { files.Remove(entry); Draw(); });
-                    DockPanel.SetDock(del, Dock.Right);
-                    row.Children.Add(del);
-                    var rename = IconAction("edit", "파일 이름 변경", () =>
+                    var view = new StackPanel { Margin = new Thickness(16) };
+                    var header = new DockPanel();
+                    view.Children.Add(header);
+                    if (entry != skill)
                     {
-                        var form = new StackPanel();
-                        var value = Field(form, "파일 경로", path, 180);
-                        var editor = FormHost(form, out var actions);
-                        actions.Children.Add(MaruiDialog.Button("취소", PopPage));
-                        actions.Children.Add(MaruiDialog.Button("변경", () =>
+                        var del = MaruiDialog.Button("파일 삭제", () => { files.Remove(entry); PopPage(); Draw(); });
+                        del.SetResourceReference(ForegroundProperty, "DangerBrush");
+                        DockPanel.SetDock(del, Dock.Right);
+                        header.Children.Add(del);
+                        var rename = IconAction("edit", "파일 이름 변경", () =>
                         {
-                            var next = value.Text.Trim();
-                            if (next.Length == 0 || next == "SKILL.md" || files.Any(f => Str(f, "path") == next)) return;
-                            entry["path"] = next; PopPage(); Draw();
-                        }));
-                        PushPage("파일 이름 변경", editor);
-                    });
-                    DockPanel.SetDock(rename, Dock.Right);
-                    row.Children.Add(rename);
-                }
-                row.Children.Add(MaruiDialog.Button(path, () =>
-                {
+                            var form = new StackPanel();
+                            var value = Field(form, "파일 경로", path, 180);
+                            var editor = FormHost(form, out var actions);
+                            actions.Children.Add(MaruiDialog.Button("취소", PopPage));
+                            actions.Children.Add(MaruiDialog.Button("변경", () =>
+                            {
+                                var next = value.Text.Trim();
+                                if (next.Length == 0 || next == "SKILL.md" || files.Any(f => Str(f, "path") == next)) return;
+                                entry["path"] = next; PopPage(); PopPage(); Draw();
+                            }));
+                            PushPage("파일 이름 변경", editor);
+                        });
+                        DockPanel.SetDock(rename, Dock.Right);
+                        header.Children.Add(rename);
+                    }
                     if (Str(entry, "encoding") == "base64")
                     {
-                        var dest = MediaHelper.PickSaveFile(Path.GetFileName(path));
-                        if (!string.IsNullOrEmpty(dest))
-                            try { File.WriteAllBytes(dest, Convert.FromBase64String(Str(entry, "content"))); }
-                            catch (Exception ex) { MaruiDialog.Show(ex.Message); }
-                        return;
+                        view.Children.Add(MaruiDialog.Button("파일 다운로드", () =>
+                        {
+                            var dest = MediaHelper.PickSaveFile(Path.GetFileName(path));
+                            if (!string.IsNullOrEmpty(dest))
+                                try { File.WriteAllBytes(dest, Convert.FromBase64String(Str(entry, "content"))); }
+                                catch (Exception ex) { MaruiDialog.Show(ex.Message); }
+                        }));
                     }
-                    var view = new StackPanel { Margin = new Thickness(16) };
-                    var preview = new MarkdownView(_app.Theme);
-                    preview.Render(Str(entry, "content"));
-                    var header = new DockPanel();
-                    var edit = IconAction("edit", "문서 편집", () => _ = EditDocument(path, Str(entry, "content"), text =>
+                    else
                     {
-                        entry["content"] = text;
-                        preview.Render(text);
-                        return Task.CompletedTask;
-                    }));
-                    DockPanel.SetDock(edit, Dock.Right);
-                    header.Children.Add(edit);
+                        var preview = new MarkdownView(_app.Theme);
+                        preview.Render(Str(entry, "content"));
+                        var edit = IconAction("edit", "문서 편집", () => _ = EditDocument(path, Str(entry, "content"), text =>
+                        {
+                            entry["content"] = text;
+                            preview.Render(text);
+                            return Task.CompletedTask;
+                        }));
+                        DockPanel.SetDock(edit, Dock.Right);
+                        header.Children.Add(edit);
+                        view.Children.Add(preview);
+                    }
                     header.Children.Add(Note(path));
-                    view.Children.Add(header);
-                    view.Children.Add(preview);
                     PushPage(path, new ScrollViewer { Content = view, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
                 }));
-                tree.Children.Add(row);
             }
             FileEntry(skill, "SKILL.md");
             foreach (var entry in files.OfType<JsonObject>()) FileEntry(entry, Str(entry, "path"));
         }
         Draw();
-        panel.Children.Add(MaruiDialog.Button("파일 추가", () =>
+        panel.Children.Add(DetailRow("+ 파일 추가", () =>
         {
             var path = new TextBox { MaxLength = 180, ToolTip = "파일 경로" };
             var editor = FormHost(path, out var actions);
@@ -596,24 +613,34 @@ public sealed partial class SettingsPanel
             await _app.Gateway.PutAsync(GatewayClient.SkillsPath, Obj("revision", catalog["revision"], "skills", all));
             PopPage(); PopPage(); ShowSkillLibrary();
         }
-        panel.Children.Add(Note("파일 편집을 마친 뒤 이 화면에서 저장하면 서버에 반영됩니다."));
+        Button Export(string label, bool backup)
+        {
+            Button row = null!;
+            row = DetailRow(label, async () =>
+            {
+                var dest = MediaHelper.PickSaveFile(Str(existing, "name") + (backup ? "-backup.zip" : ".zip"));
+                if (string.IsNullOrEmpty(dest)) return;
+                row.IsEnabled = false;
+                try
+                {
+                    await _app.Gateway.DownloadToFileAsync(
+                        $"/v1/skills/export?skill_id={Uri.EscapeDataString(Str(existing, "id"))}&revision={Long(catalog, "revision")}&backup={(backup ? "true" : "false")}", dest);
+                }
+                catch (Exception ex) { MaruiDialog.Show("내보내기 실패: " + ex.Message); }
+                finally { row.IsEnabled = true; }
+            });
+            row.ToolTip = "서버에 저장된 버전을 내보냅니다.";
+            return row;
+        }
         if (existing is not null)
         {
-            panel.Children.Add(SaveAction("내보내기", async () =>
-            {
-                var dest = MediaHelper.PickSaveFile(Str(existing, "name") + ".zip");
-                if (!string.IsNullOrEmpty(dest)) await _app.Gateway.DownloadToFileAsync(
-                    $"/v1/skills/export?skill_id={Uri.EscapeDataString(Str(existing, "id"))}&revision={Long(catalog, "revision")}&backup=false", dest);
-            }));
-            panel.Children.Add(SaveAction("백업", async () =>
-            {
-                var target = MediaHelper.PickSaveFile(Str(existing, "name") + "-backup.zip");
-                if (!string.IsNullOrEmpty(target)) await _app.Gateway.DownloadToFileAsync(
-                    $"/v1/skills/export?skill_id={Uri.EscapeDataString(Str(existing, "id"))}&revision={Long(catalog, "revision")}&backup=true", target);
-            }));
-            panel.Children.Add(SaveAction("삭제", () => Save(true)));
+            panel.Children.Add(Export("표준 ZIP 내보내기", false));
+            panel.Children.Add(Export("마루이 백업", true));
+            var delete = SaveAction("스킬 삭제", () => Save(true));
+            delete.SetResourceReference(ForegroundProperty, "DangerBrush");
+            Footer(panel).Children.Add(delete);
         }
-        panel.Children.Add(SaveAction("저장", () => Save(false)));
+        Footer(panel).Children.Add(SaveAction("스킬 저장", () => Save(false)));
         return Task.CompletedTask;
     });
 }
