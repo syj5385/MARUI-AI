@@ -36,3 +36,9 @@ CREATE TABLE IF NOT EXISTS development_models(
     PRIMARY KEY(owner,worker),
     FOREIGN KEY(owner,worker) REFERENCES external_workers(owner,name) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS external_reports(
+    turn_id TEXT PRIMARY KEY REFERENCES turns(turn_id) ON DELETE CASCADE,
+    job TEXT NOT NULL REFERENCES external_cards(job) ON DELETE CASCADE,
+    attempt INTEGER NOT NULL,
+    UNIQUE(job,attempt)
+);

@@ -77,6 +77,8 @@ class Store:
                     await migrate(self)
                     await self.run("PRAGMA user_version=59")
             await self._schema_script(Path(__file__).with_name("external_jobs.sql").read_text())
+            from .external_jobs import restore_reports
+            await restore_reports(self)
             if not any(c["name"] == "title" for c in await self.all("PRAGMA table_info(improvements)")):
                 await self.run("ALTER TABLE improvements ADD COLUMN title TEXT NOT NULL DEFAULT ''")
                 await self.run("UPDATE improvements SET title=substr(replace(replace(trim(content),char(13),' '),char(10),' '),1,50)")

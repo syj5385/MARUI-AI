@@ -73,7 +73,8 @@ class Progress(Lease):
 
 
 class Completion(Lease):
-    status: Literal["completed", "failed", "cancelled", "interrupted", "blocked"]
+    status: Literal["completed", "failed", "cancelled", "interrupted", "blocked", "verification_required"]
+    verification_reason: str | None = Field(None, min_length=1, max_length=300)
     summary: str = Field(min_length=1, max_length=4000)
     url: str | None = Field(None, max_length=400)
 
@@ -101,7 +102,7 @@ SPEC = tool_spec(
     (
         "For development model preferences use models first. Only on explicit request call set_model with "
         "revision and role (analysis, edit, pr, review) plus model and/or effort. Use reset=true with revision "
-        "to restore all recommendations or include role for one. Re-read on conflict. Tests use their implementation model. Gateway posts a detailed final report automatically. "
+        "to restore all recommendations or include role for one. Re-read on conflict. Tests use their implementation model. Gateway posts the report under the originating card. verification_required means edited but unverified. Explain verification_reason and resume only on request. "
         "Manage a private chat's external jobs. workers lists connected capabilities. For an explicit "
         "request start once with worker, kind and a sanitized task. Never forward credentials or raw logs. "
         "For marui-review/edit/pr include a concise Korean title. The live development card is automatic. Do not create a second card or poll. "
@@ -169,13 +170,101 @@ async def event(db, job, name, detail=None):
     )
 
 
-async def finish(db, job, status, summary, url=None, receipt=None):
+def report_text(job, card, status, result):
+    summary, url = result["summary"], result.get("url")
+    if status == "verification_required":
+        summary = "검증 사유 — " + result["verification_reason"] + "\n\n" + summary
+    labels = {
+        "completed": "완료",
+        "cancelled": "취소 완료",
+        "interrupted": "중단",
+        "failed": "실패",
+        "verification_required": "수정 완료 · 검증 필요",
+        "blocked": "확인 필요",
+    }
+    message = f"**{job['id']} · {labels[status]}** ({job['attempt']}차)\n\n{summary}"
+    if url:
+        message += f"\n\n[결과 열기]({url})"
+    if card:
+        title = re.sub(r"[\r\n*\[\]<>]", " ", card["title"])
+        message = f"**{title} · {labels[status]}** ({job['attempt']}차)\n\n{summary}"
+        if url:
+            message += f"\n\n[PR 열기]({url})"
+    return message
+
+
+async def link_report(db, job, tid):
+    await db.run(
+        "INSERT INTO external_reports(turn_id,job,attempt) VALUES(?,?,?)", (tid, job["id"], job["attempt"])
+    )
+    await db.run(
+        """UPDATE turns SET intent_parent=(
+        SELECT coalesce(nullif(intent_parent,''),turn_id) FROM turns WHERE turn_id=? AND session_id=?
+    ) WHERE turn_id=? AND session_id=?""",
+        (job["origin"], job["sid"], tid, job["sid"]),
+    )
+
+
+async def restore_reports(db):
+    # Only exact, unique matches to Gateway-generated automation notes.
+    if await db.one("SELECT 1 FROM migration_markers WHERE name='external-reports-v1'"):
+        return
+    rows = await db.all("""SELECT j.id,j.sid,j.origin,j.kind,c.title,e.attempt,e.at,e.event,e.detail,e.ordinal
+        FROM external_cards c JOIN external_jobs j ON j.id=c.job JOIN external_events e ON e.job=j.id
+        WHERE e.event IN ('failed','completed','blocked','cancelled','interrupted','verification_required')
+        AND NOT EXISTS(SELECT 1 FROM external_reports r WHERE r.job=j.id AND r.attempt=e.attempt)""")
+    for job in rows:
+        result = json.loads(job["detail"] or "{}")
+        if not result.get("reported_in_chat"):
+            continue
+        # finish() timestamps the note just before inserting the terminal event.
+        notes = await db.all(
+            """SELECT t.turn_id FROM turns t JOIN automation_messages a ON a.turn_id=t.turn_id
+            WHERE t.session_id=? AND t.created_at BETWEEN ? AND ? AND a.kind='message'
+            AND t.input='null' AND t.output=? AND t.archived=0
+            AND NOT EXISTS(SELECT 1 FROM external_reports r WHERE r.turn_id=t.turn_id)""",
+            (job["sid"], job["at"] - 1, job["at"], report_text(job, job, job["event"], result)),
+        )
+        if len(notes) != 1:
+            continue
+        tid = notes[0]["turn_id"]
+        await link_report(db, job, tid)
+        # Only manually verified legacy edits carry this structured reason.
+        if (
+            job["event"] == "failed"
+            and job["kind"] in ("marui-edit", "marui-pr")
+            and result.get("verification_reason")
+            and not result.get("url")
+        ):
+            result["summary"] = result["summary"].removeprefix(
+                "review required: missing test confirmation\n\n"
+            )
+            await db.run(
+                """UPDATE external_jobs SET status='verification_required',result=?
+                WHERE id=? AND attempt=? AND status='failed'""",
+                (encoded(result), job["id"], job["attempt"]),
+            )
+            await db.run(
+                """UPDATE external_events SET event='verification_required',detail=?
+                WHERE ordinal=?""",
+                (encoded(result), job["ordinal"]),
+            )
+            await db.run(
+                "UPDATE turns SET output=? WHERE turn_id=?",
+                (report_text(job, job, "verification_required", result), tid),
+            )
+    await db.run("INSERT INTO migration_markers VALUES('external-reports-v1')")
+
+
+async def finish(db, job, status, summary, url=None, receipt=None, verification_reason=None):
     from .scheduled_tools import note
 
     now = time.time()
     card = await db.one("SELECT title FROM external_cards WHERE job=?", (job["id"],))
     accessible = await valid(db, job)
     result = {"summary": summary, "url": url}
+    if verification_reason:
+        result["verification_reason"] = verification_reason
     if card and accessible:
         result["reported_in_chat"] = True
     await db.run(
@@ -185,22 +274,10 @@ async def finish(db, job, status, summary, url=None, receipt=None):
     )
     await event(db, job, status, encoded(result))
     if accessible:
-        labels = {
-            "completed": "완료",
-            "cancelled": "취소 완료",
-            "interrupted": "중단",
-            "failed": "실패",
-            "blocked": "확인 필요",
-        }
-        message = f"**{job['id']} · {labels[status]}** ({job['attempt']}차)\n\n{summary}"
-        if url:
-            message += f"\n\n[결과 열기]({url})"
+        message = report_text(job, card, status, result)
+        tid = await note(db, job["sid"], "message", message, now)
         if card:
-            title = re.sub(r"[\r\n*\[\]<>]", " ", card["title"])
-            message = f"**{title} · {labels[status]}** ({job['attempt']}차)\n\n{summary}"
-            if url:
-                message += f"\n\n[PR 열기]({url})"
-        await note(db, job["sid"], "message", message, now)
+            await link_report(db, job, tid)
         await db.run("UPDATE sessions SET updated_at=? WHERE session_id=?", (now, job["sid"]))
 
 
@@ -340,7 +417,11 @@ async def command(db, owner, sid, origin, cmd):
         else:
             check(status in ("cancelled", "cancel_requested"), "not_cancellable")
     else:
-        check(status in ("interrupted", "cancelled", "failed") and job["attempt"] < 1000, "not_resumable")
+        check(
+            status in ("interrupted", "cancelled", "failed", "verification_required")
+            and job["attempt"] < 1000,
+            "not_resumable",
+        )
         check(
             any(
                 w["worker"] == job["worker"] and job["kind"] in w["kinds"] for w in await workers(db, owner)
@@ -431,6 +512,11 @@ async def claim(db, w):
                 "task": job["task"],
                 "lease": token,
                 "lease_seconds": LEASE,
+                **(
+                    {"supports_verification_required": True}
+                    if job["kind"] in ("marui-edit", "marui-pr")
+                    else {}
+                ),
                 **({"profiles": selected} if selected else {}),
             }
         }
@@ -443,7 +529,11 @@ async def report(db, w, jid, body):
     )
     check(job, "job_not_found", 404)
     check(body.attempt == job["attempt"], "stale_attempt")
-    receipt = digest(body.model_dump_json())
+    receipt = digest(
+        body.model_dump_json(
+            exclude={"verification_reason"} if not getattr(body, "verification_reason", None) else None
+        )
+    )
     if isinstance(body, Completion) and job["receipt"] == receipt:
         return {"status": job["status"]}
     now = time.time()
@@ -468,7 +558,21 @@ async def report(db, w, jid, body):
             job["status"] != "publishing" or body.status in ("completed", "blocked"),
             "publication_uncertain",
         )
-        await finish(db, job, body.status, body.summary, body.url, receipt)
+        reason = body.verification_reason
+        if body.status == "verification_required":
+            check(
+                job["kind"] in ("marui-edit", "marui-pr")
+                and not cancel
+                and reason
+                and re.search("[가-힣]", reason)
+                and "\n" not in reason
+                and "\r" not in reason,
+                "invalid_verification_reason",
+                422,
+            )
+        else:
+            check(reason is None, "unexpected_verification_reason", 422)
+        await finish(db, job, body.status, body.summary, body.url, receipt, reason)
         return {"status": body.status}
     if isinstance(body, Progress) and not cancel:
         check(body.sequence > job["sequence"], "stale_progress")

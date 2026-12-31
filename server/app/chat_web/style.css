@@ -789,6 +789,8 @@ body.keyboard-open #prompt { min-height: 2.8rem; max-height: 22dvh; }
 .intent-group:not(.intent-follow,.original-open) .intent-follow .attachment-list { display:none; }
 .message .attachment-list { margin: .3rem 0; }
 .message-downloads { display:flex; flex-direction:column; gap:.15rem; list-style: none; margin: .55rem 0 0; padding: 0; }
+.external-job-report { margin-block-start:1rem; overflow-wrap:anywhere; min-width:0; }
+.external-job-report :is(pre,table) { max-width:100%; overflow:auto; }
 .message-downloads li { min-width: 0; }
 .attachment-link { display: inline-flex; align-items: baseline; gap: .35em; max-width: 100%; color: var(--ink); font-weight: 700; text-decoration: none; }
 .attachment-link svg { flex: none; align-self: flex-start; margin-top: .15em; }

@@ -52,6 +52,12 @@ async def snapshot(db, job):
         WHERE job=? ORDER BY ordinal DESC LIMIT 60""",
         (job["id"],),
     )
+    reports = await db.all(
+        """SELECT t.output FROM external_reports r JOIN turns t ON t.turn_id=r.turn_id
+        WHERE r.job=? AND t.session_id=? AND NOT t.archived AND t.superseded_by_turn_id IS NULL
+        ORDER BY r.attempt""",
+        (job["id"], job["sid"]),
+    )
     history = []
     for row in reversed(events):
         item = {key: row[key] for key in ("attempt", "at", "event")}
@@ -70,6 +76,7 @@ async def snapshot(db, job):
             started=start["at"] or job["created"],
             now=time.time(),
             history=history,
+            report="\n\n---\n\n".join(row["output"] for row in reports),
         ),
     }
 

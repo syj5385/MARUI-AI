@@ -1380,7 +1380,7 @@ final class Chat {
                     JSONArray seen = new JSONArray();
                     for (JSONObject t : rows(result, "data")) {
                         if (t.isNull("turn_id")) continue;
-                        update(t);
+                        if (!t.has("external_report_for")) update(t);
                         seen.put(str(t, "turn_id"));
                         cursor = Math.max(cursor, t.optDouble("ready", cursor));
                     }

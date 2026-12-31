@@ -4,6 +4,11 @@
 
 ## 2027-01-01 (KST)
 
+### Development reports in the original question
+
+- Place each report below its development card, retain previous attempts on resume and avoid duplicate timeline entries.
+- Show **수정 완료 · 검증 필요** with a Korean reason for completed edits awaiting validation. Keep publication blocked.
+
 ### Development models and detailed reports
 
 Choose model and effort per development stage in General Settings or in chat. New attempts use the latest settings, while running attempts keep their initial choices. The original conversation receives a detailed report in addition to the live card summary.
