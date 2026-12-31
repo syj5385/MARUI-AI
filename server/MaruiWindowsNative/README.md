@@ -110,6 +110,10 @@ openssl x509 -in gateway-root.crt -noout -fingerprint -sha256
 - Editing the address clears the pending key and CA. Successful login stores the address, key and trust choice together under Windows DPAPI for automatic login and notifications. The app stores the public certificate itself, so the file can be moved. Logout removes the saved login. To replace a rotated root, log out or choose a new file after failed automatic login and re-enter the key.
 - Old credentials for the original default server use the bundled CA. Other legacy addresses start with Windows trust.
 
+## Editing visualization cards
+
+Click a text field to edit it in place. A date field can open an in-card calendar when the browser blocks a scripted picker. Use 이전 and 다음 to change months. 취소 keeps the original date. Editing defers transcript reconstruction until the field loses focus. The primary input and follow-up editors use a contrast-adjusted outline that changes on focus.
+
 ## 설치 파일과 자동 버전
 
 Right-click the Windows tray icon and choose **업데이트** to check now. The app checks the connected Gateway quietly every six hours, beginning on the first timer tick if due. **NEW** stays visible when a newer release is available. Review the version and notes and confirm before downloading and restarting. Finish active chats and clear or send drafts first. The first version with this menu requires a manual install from GitHub Releases. No forced updates.

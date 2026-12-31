@@ -23,6 +23,7 @@ namespace MaruiWindowsNative.App.Controls;
 /// </summary>
 public sealed class HtmlCardControl : StackPanel, IDisposable
 {
+    private static readonly string FieldSupport = "<script>" + EmbeddedAssets.ReadText("card-input.js") + "</script>";
     private const string PreviewOrigin = "https://preview.marui.invalid";
     private readonly GatewayClient _gateway;
     private readonly ThemeManager _theme;
@@ -42,6 +43,15 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
     private string? _cachedHtml;
     private bool _loaded;
     private bool _disposed;
+    internal bool Editing { get; private set; }
+    internal event Action<HtmlCardControl>? EditingFinished;
+
+    private void SetEditing(bool editing)
+    {
+        if (Editing == editing || _disposed) return;
+        Editing = editing;
+        if (!editing) EditingFinished?.Invoke(this);
+    }
 
     public event Action<string>? NoticeRequested;
 
@@ -126,7 +136,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             _frameBorder.BorderBrush = ThemeManager.ToBrush(_theme.Current.Border);
             if (_webView?.CoreWebView2 is not null)
             {
-                var msg = _theme.Current.ToCardThemeMessage(_theme.Prefs.FontFamily, _theme.Prefs.CardFontSize);
+                var msg = _theme.Current.ToCardThemeMessage(_theme.Prefs.FontFamily, _theme.Prefs.CardFontSize, _expanded is null);
                 _webView.CoreWebView2.PostWebMessageAsJson(msg.ToJsonString());
             }
         });
@@ -148,7 +158,13 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             var webView = new WebView2CompositionControl
             {
                 DefaultBackgroundColor = System.Drawing.Color.Transparent,
+                Focusable = true,
                 Height = 260
+            };
+            webView.IsVisibleChanged += (_, _) => { if (!webView.IsVisible) SetEditing(false); };
+            webView.PreviewMouseLeftButtonDown += (_, _) =>
+            {
+                if (!webView.IsKeyboardFocusWithin) webView.Focus();
             };
             _webView = webView;
             _webHost.Children.Insert(0, webView);
@@ -228,6 +244,10 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
                 _statusText.Text = "";
                 // Apply 50% inline fit mode inside chat timeline while preserving interactive inputs
                 core.PostWebMessageAsJson(Obj("type", "marui-fit", "scale", 0.5, "inline", true).ToJsonString());
+            }
+            else if (method == "editing")
+            {
+                SetEditing(Bool(msg,"active") && control.IsVisible);
             }
             else if (method == "height")
             {
@@ -309,7 +329,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         return shell
             .Replace("__INLINE__", interactive ? "true" : "false", StringComparison.Ordinal)
             .Replace("__THEME__", WebUtility.HtmlEncode(themeJson), StringComparison.Ordinal)
-            .Replace("__DOCUMENT__", WebUtility.HtmlEncode(rawHtml), StringComparison.Ordinal);
+            .Replace("__DOCUMENT__", WebUtility.HtmlEncode(rawHtml + FieldSupport), StringComparison.Ordinal);
     }
 
     private void OpenExpandedWindow()
@@ -328,6 +348,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         win.SetResourceReference(BackgroundProperty, "BgBaseBrush");
         // Move the existing document. Opening a second document would repeat its initialization.
         double height = view.Height;
+        SetEditing(false);
         _expanded = win;
         _webHost.Children.Remove(view);
         view.Height = double.NaN;
@@ -339,6 +360,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         }
         finally
         {
+            SetEditing(false);
             win.Content = null;
             _expanded = null;
             if (!_disposed)
@@ -368,6 +390,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        EditingFinished = null;
         _expanded?.Close();
         _theme.ThemeChanged -= OnThemeChanged;
         _webView?.Dispose();

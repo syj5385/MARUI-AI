@@ -17,6 +17,7 @@
     <EmbeddedResource Include="Assets\themes.json" LogicalName="MaruiWindowsNative.Core.Assets.themes.json" />
     <EmbeddedResource Include="Assets\ui.json" LogicalName="MaruiWindowsNative.Core.Assets.ui.json" />
     <EmbeddedResource Include="Assets\caddy_root_ca.crt" LogicalName="MaruiWindowsNative.Core.Assets.caddy_root_ca.crt" />
+    <EmbeddedResource Include="Assets\card-input.js" LogicalName="MaruiWindowsNative.Core.Assets.card-input.js" />
     <EmbeddedResource Include="Assets\preview.html" LogicalName="MaruiWindowsNative.Core.Assets.preview.html" />
     <EmbeddedResource Include="Assets\licenses\pretendard.txt" LogicalName="MaruiWindowsNative.Core.Assets.licenses.pretendard.txt" />
     <EmbeddedResource Include="Assets\licenses\noto_sans_kr.txt" LogicalName="MaruiWindowsNative.Core.Assets.licenses.noto_sans_kr.txt" />

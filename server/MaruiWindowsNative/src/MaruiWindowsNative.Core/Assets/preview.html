@@ -34,6 +34,7 @@
     if (height) postHost({ method: "height", height });
   });
 
+  window.addEventListener("blur", () => postHost({method:"editing", active:false}));
   if (host) {
     host.addEventListener("message", event => {
       try {
@@ -42,7 +43,9 @@
           theme = msg;
           paint();
         } else if (msg.type === "marui-fit") {
-          frame()?.postMessage(msg, "*");
+          theme.compact = msg.inline === true;
+          paint();
+          frame()?.postMessage({...msg, height:0}, "*");
         } else if (msg.type === "marui-action-result") {
           frame()?.postMessage(msg, "*");
         } else if (reply && msg.sequence === sequence) {
@@ -63,6 +66,10 @@
       document.body.onclick = iframe.inert ? () => postHost({ method: "expand" }) : null;
       height = Math.min(d.height, 1800);
       postHost({ method: "height", height });
+      return;
+    }
+    if (d?.type === "marui-field-focus") {
+      postHost({method:"editing", active:d.active === true && document.hasFocus() && document.activeElement === document.querySelector("iframe")});
       return;
     }
     if (d?.type !== "marui-card" || !event.ports[0]) return;

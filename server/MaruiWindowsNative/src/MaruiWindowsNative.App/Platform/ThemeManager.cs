@@ -86,6 +86,7 @@ public sealed class ThemeManager
         res["TextMainBrush"] = ToBrush(t.TextMain);
         res["TextMutedBrush"] = ToBrush(t.TextMuted);
         res["BorderBrush"] = ToBrush(t.Border);
+        res["InputOutlineBrush"] = ToBrush(t.InputOutline);
         res["PrimaryBrush"] = ToBrush(t.Primary);
         res["PrimaryContrastBrush"] = ToBrush(t.PrimaryContrast);
         res["PrimarySoftBrush"] = ToBrush(t.PrimarySoft);

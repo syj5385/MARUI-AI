@@ -406,6 +406,14 @@ public partial class ChatPaneControl : UserControl
 
     public void RefreshView()
     {
+        // Removing the WebView from its parent interrupts typing and closes a native picker.
+        var editor = _htmlCards.Values.FirstOrDefault(card => card.Editing);
+        if (editor != null)
+        {
+            editor.EditingFinished -= ResumeCardRefresh;
+            editor.EditingFinished += ResumeCardRefresh;
+            return;
+        }
         // A progress event must not remove the WPF mouse capture mid-drag.
         var active = _answers.FirstOrDefault(pair => pair.Value.IsMouseCaptureWithin || pair.Value.IsKeyboardFocusWithin);
         if (active.Value is { IsMouseCaptureWithin: true } dragging)
@@ -439,6 +447,12 @@ public partial class ChatPaneControl : UserControl
             _htmlCards.Remove(key);
         }
         Dispatcher.InvokeAsync(PinHeaders, DispatcherPriority.Loaded);
+    }
+
+    private void ResumeCardRefresh(HtmlCardControl card)
+    {
+        card.EditingFinished -= ResumeCardRefresh;
+        Dispatcher.InvokeAsync(() => { if (card.IsLoaded) RefreshView(); }, DispatcherPriority.Background);
     }
 
     private void ResumeRefresh(object sender, MouseEventArgs e)
@@ -988,8 +1002,8 @@ public partial class ChatPaneControl : UserControl
         var t = _app.Theme.Current;
         var border = new Border
         {
-            CornerRadius = new CornerRadius(24), BorderBrush = ThemeManager.ToBrush(t.Border),
-            BorderThickness = new Thickness(1), Background = ThemeManager.ToBrush(t.BgSurface),
+            CornerRadius = new CornerRadius(24), Style = (Style)FindResource("ComposerOutline"),
+            Background = ThemeManager.ToBrush(t.BgSurface),
             Padding = new Thickness(12, 3, 3, 3), Margin = new Thickness(0, 8, 0, 2)
         };
         var dock = new DockPanel();
@@ -2496,6 +2510,7 @@ public partial class ChatPaneControl : UserControl
     {
         Dispatcher.InvokeAsync(() =>
         {
+            if (_htmlCards.Values.Any(card => card.Editing)) return;
             if (TranscriptHost.IsKeyboardFocusWithin && Keyboard.FocusedElement is TextBox { IsReadOnly: false }) return;
             if (_answers.Values.Any(a => a.IsMouseCaptureWithin || (a.IsKeyboardFocusWithin && !a.Selection.IsEmpty))) return;
             _followingEnd = true;
