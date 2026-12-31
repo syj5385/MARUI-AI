@@ -154,11 +154,26 @@ public sealed partial class GatewayClient : IDisposable
         using var resp = await _http.SendAsync(req, ct);
         await EnsureSuccessAsync(resp, ct);
 
+        ReadSessionCookie(resp, "__Host-llm-chat=");
+    }
+
+    public async Task AdminLoginAsync(string password, CancellationToken ct = default)
+    {
+        if (HasSessionCookie) throw new InvalidOperationException("별도 관리 세션이 필요합니다.");
+        using var req = CreateRequest(HttpMethod.Post, "/v1/admin/login",
+            new JsonObject { ["password"] = password });
+        using var resp = await _http.SendAsync(req, ct);
+        await EnsureSuccessAsync(resp, ct);
+        ReadSessionCookie(resp, "__Host-llm-admin=");
+    }
+
+    private void ReadSessionCookie(HttpResponseMessage resp, string prefix)
+    {
         if (resp.Headers.TryGetValues("Set-Cookie", out var setCookies))
         {
             foreach (var raw in setCookies)
             {
-                if (raw.StartsWith("__Host-llm-chat=", StringComparison.Ordinal))
+                if (raw.StartsWith(prefix, StringComparison.Ordinal))
                 {
                     _cookie = raw.Split(';', 2)[0];
                     break;
@@ -177,7 +192,8 @@ public sealed partial class GatewayClient : IDisposable
         if (string.IsNullOrEmpty(saved)) return;
         try
         {
-            using var req = CreateRequest(HttpMethod.Post, "/v1/browser/logout");
+            using var req = CreateRequest(HttpMethod.Post, saved.StartsWith("__Host-llm-admin=", StringComparison.Ordinal)
+                ? "/v1/admin/logout" : "/v1/browser/logout");
             req.Headers.TryAddWithoutValidation("Cookie", saved);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             using var resp = await _http.SendAsync(req, cts.Token);

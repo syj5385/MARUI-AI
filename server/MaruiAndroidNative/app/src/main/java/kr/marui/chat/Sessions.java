@@ -108,7 +108,7 @@ final class Sessions {
                 R.id.drawerKeys,
                 () -> {
                     p.close();
-                    a.browse(api.origin + "/keys");
+                    new KeyManager(a, api.origin);
                 });
         click(
                 p.page,

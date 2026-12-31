@@ -150,7 +150,7 @@ final class FriendsPanel {
                     changeLink.setTextColor(t.primary);
                     changeLink.setTypeface(t.face, Typeface.BOLD);
                     changeLink.setPadding(t.dp(6), t.dp(6), t.dp(2), t.dp(6));
-                    changeLink.setOnClickListener(v -> a.browse(a.api.origin + "/keys"));
+                    changeLink.setOnClickListener(v -> new KeyManager(a, a.api.origin));
                     profileCard.addView(changeLink);
 
                     // 2. 친구 검색 및 요청 카드

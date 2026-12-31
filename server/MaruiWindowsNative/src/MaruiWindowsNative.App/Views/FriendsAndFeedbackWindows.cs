@@ -101,7 +101,7 @@ public sealed class FriendsPage : UserControl
             var data = await _app.Gateway.GetAsync("/v1/friends");
             var me = Child(data, "me");
             _profile.Children.Clear();
-            var change = MaruiDialog.Button("변경 ›", () => MarkdownView.OpenExternalUrl(_app.Gateway.KeysUrl));
+            var change = MaruiDialog.Button("변경 ›", () => ((MainWindow)_app.MainWindow).OpenKeys(_app.Gateway.Origin));
             DockPanel.SetDock(change, Dock.Right);
             _profile.Children.Add(change);
             var displayName = Str(me, "display_name", "이름 미설정");

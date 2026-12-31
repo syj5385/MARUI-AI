@@ -110,6 +110,11 @@ class Gateway {
         if (cookie == null) throw new IOException("로그인 정보를 확인할 수 없습니다.");
     }
 
+    boolean hasAdminSession() {
+        String active = cookie;
+        return active != null && active.startsWith("__Host-llm-admin=");
+    }
+
     void close() {
         closed = true;
         HttpsURLConnection[] active;
@@ -539,11 +544,12 @@ class Gateway {
                 throw new Failure(
                         status, error, Math.min(60, c.getHeaderFieldInt("Retry-After", 0)));
             }
-            if (bearer != null)
+            boolean adminLogin = path.equals("/v1/admin/login") && method.equals("POST");
+            if (bearer != null || adminLogin)
                 for (Map.Entry<String, List<String>> h : c.getHeaderFields().entrySet()) {
                     if ("Set-Cookie".equalsIgnoreCase(h.getKey()))
                         for (String value : h.getValue())
-                            if (value.startsWith("__Host-llm-chat="))
+                            if (value.startsWith(adminLogin ? "__Host-llm-admin=" : "__Host-llm-chat="))
                                 cookie = value.split(";", 2)[0];
                 }
             if (destination != null) {

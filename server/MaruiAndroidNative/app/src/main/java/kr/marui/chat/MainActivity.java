@@ -106,8 +106,8 @@ public final class MainActivity extends Activity {
         login.findViewById(R.id.guide).setVisibility(View.VISIBLE);
         login.findViewById(R.id.keys).setVisibility(View.VISIBLE);
         click(login, R.id.guide, () -> browseLogin("/guides"));
-        click(login, R.id.keys, () -> browseLogin("/keys"));
-        click(login, R.id.issue, () -> browseLogin("/keys"));
+        click(login, R.id.keys, this::openKeys);
+        click(login, R.id.issue, this::openKeys);
         click(login, R.id.connect, () -> connect(false));
         click(login, R.id.retryLogin, () -> connect(true));
         EditText field = login.findViewById(R.id.gatewayKey);
@@ -230,6 +230,11 @@ public final class MainActivity extends Activity {
             field.requestFocus();
         }
         return origin;
+    }
+
+    private void openKeys() {
+        String origin = loginOrigin();
+        if (origin != null) new KeyManager(this, origin);
     }
 
     private void browseLogin(String path) {

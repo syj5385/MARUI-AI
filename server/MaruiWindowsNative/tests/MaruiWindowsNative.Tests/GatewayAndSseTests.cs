@@ -10,6 +10,35 @@ namespace MaruiWindowsNative.Tests;
 public sealed class GatewayAndSseTests
 {
     [Fact]
+    public async Task KeyManagerUsesOnlyAdminCookieAndEndsItsSession()
+    {
+        var paths = new List<string>();
+        using var handler = new StubHandler(req =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            paths.Add(path);
+            Assert.Equal("https://gateway.test", req.Headers.GetValues("Origin").Single());
+            Assert.Null(req.Headers.Authorization);
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+            if (path == "/v1/admin/login")
+            {
+                Assert.False(req.Headers.Contains("Cookie"));
+                response.Headers.Add("Set-Cookie", "__Host-llm-chat=wrong; Secure; Path=/");
+                response.Headers.Add("Set-Cookie", "__Host-llm-admin=example; Secure; Path=/; HttpOnly");
+            }
+            else Assert.Equal("__Host-llm-admin=example", req.Headers.GetValues("Cookie").Single());
+            return response;
+        });
+        using var client = new GatewayClient("https://gateway.test", handler);
+        await client.AdminLoginAsync("example");
+        await client.GetAsync("/v1/admin/keys");
+        await client.PostAsync("/v1/admin/keys/abc/copy");
+        await client.LogoutAsync();
+        Assert.False(client.HasSessionCookie);
+        Assert.Equal(new[] { "/v1/admin/login", "/v1/admin/keys", "/v1/admin/keys/abc/copy", "/v1/admin/logout" }, paths);
+    }
+
+    [Fact]
     public async Task CalendarUsesMonthAndExactOccurrenceAndHandlesApplicationErrors()
     {
         var item = Obj("kind", "personal", "event_id", "evt", "revision", 3, "occurrence", "2026-12-30",
