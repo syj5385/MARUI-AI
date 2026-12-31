@@ -12,7 +12,7 @@ from weakref import WeakValueDictionary
 
 import aiohttp
 
-from . import work_history, document_files, intent_chips
+from . import work_history, document_files, intent_chips, memory_search
 from . import tool_presentation, mobile_chat, mobile_contract, context_guides, usage_meter, notification_tool, preflight, calendar_contract, schedule_contract, bootstrap, task_progress, auxiliary, chat_plan, plan_review, markdown_edit, workspace_files
 from .antigravity import PRODUCT_GUIDE
 from .approval_slots import ApprovalSlots
@@ -79,9 +79,10 @@ def prepare_topics(context, turn, previous, selection):
          if isinstance(entry, TopicSnapshot) and entry.scope == scope), {})
     data = dict(selection or {})
     invalidated = []
+    excluded = memory_search.exclusions(context.scope(turn["owner_id"])) if versions else ()
     for name, (revision, _) in list(versions.items()):
         try:
-            current = document_files.revision(context.markdown(turn["owner_id"], name))
+            current = None if memory_search.hidden(name, excluded) else document_files.revision(context.markdown(turn["owner_id"], name))
         except (OSError, UnicodeError, MemoryError):
             current = None
         if current != revision:
@@ -742,14 +743,15 @@ class Gateway:
         files=context.documents(owner)
         if context.uses_knowledge(owner):
             files = [n for n in files if not n.startswith("memory/")]
-            subjects = turn.get("_topic_candidates")
-            if subjects is None:
-                subjects = await asyncio.to_thread(context.subject_index, owner, files, query=message)
-            else:
-                subjects = [e for e in subjects if e["file"] in files]
-        else:
-            subjects = context.subject_index(owner, files)
-        rest = [n for n in files if not n.startswith(("preferences/", "instructions/", "knowledge/"))]
+        subjects = turn.get("_topic_candidates")
+        if subjects is None:
+            subjects = await asyncio.to_thread(context.subject_index, owner, files, query=message)
+        # Recheck cached preflight candidates after any selection or settings change.
+        excluded = memory_search.exclusions(context.scope(owner))
+        files = [n for n in files if not memory_search.hidden(n, excluded)]
+        available = set(files)
+        subjects = [entry for entry in subjects if entry["file"] in available]
+        rest = [n for n in files if not memory_search.topic(n)]
         # The classifier has already read these descriptions. Keep the complete shortlist
         # of paths for search and highlight the model's selections separately.
         if turn.get("_lean") and "selected_topics" in turn and context.uses_knowledge(owner):

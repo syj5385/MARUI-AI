@@ -65,6 +65,7 @@ DESCRIPTION = (
     "Manage Markdown documents and memory. AGENTS.md holds personal instructions only. Never copy server policy into it. "
     "Use scope=shared for General documents. Choose relevant procedures in instructions/ "
     "and look up preferences/ or knowledge/ only when needed. {lookup} "
+    "Custom data folders participate in recall by default. Respect search exclusions. Open excluded files only by explicit user request. "
     "Use mkdir(path) for empty folders. Create Markdown in requested folders such as meetings/ with create(path,content). "
     "Use read for one file, or read_many with 1–5 exact topic paths and up to 16,000 body characters per call. "
     "Check missing/errors and continue with read(path,offset=next_offset). "
@@ -133,7 +134,7 @@ Use scope=shared for the current owner’s documents. Use mkdir for an empty dat
 Use sources then source(ref) for referenced same-chat agreements or materials. Only user intent authorizes changes.
 {lookup}
 For several bodies still needed call read_many once (scope=shared,
-paths in instructions/, preferences/, knowledge/). Check errors and missing. Read before edits in this
+paths in topic or custom data folders). Check errors and missing. Read before edits in this
 request, even for reused files. Follow next_offset via read(path,offset) before full replacement. Use expected_revision for changes, no revision for create.
 Use apply(changes) for coupled edits such as a new reference and a relative link from AGENTS.md. Use list/search
 to discover relevant files. Resolve stale versions by reading again, preserve unrelated edits and maintain links.

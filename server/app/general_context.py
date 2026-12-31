@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import re
 import shutil
-from . import document_files as md, document_metadata as meta, topic_search
+from . import document_files as md, document_metadata as meta, topic_search, memory_search
 
 from .memory_core import (
     MemoryError, _atomic_write_text, _safe_segment, validate_memory_content,
@@ -706,24 +706,28 @@ class GeneralContextStore:
 
     def subject_index(self, owner_id, files=None, *, query="", previous=""):
         """Return only metadata on modern keys. Never index daily journals."""
-        names = sorted(self.documents(owner_id) if files is None else files)
-        if self.uses_knowledge(owner_id):
+        root = self.scope(owner_id)
+        excluded = memory_search.exclusions(root)
+        names = sorted(n for n in (self.documents(owner_id) if files is None else files)
+                       if memory_search.topic(n) and not memory_search.hidden(n, excluded))
+        modern = self.uses_knowledge(owner_id)
+        if modern or (query and (len(names) > 32 or sum(len(n) + 80 for n in names) > 3000)):
             entries = []
             for name in names:
-                if name.startswith(meta.FOLDERS):
-                    try:
-                        entries.append(meta.candidate(self.markdown_path(owner_id, name), name))
-                    except FileNotFoundError:
-                        continue
-            return topic_search.select(self.scope(owner_id), entries, query, previous)
+                try:
+                    entries.append(meta.candidate(self.markdown_path(owner_id, name), name))
+                except (FileNotFoundError, UnicodeError):
+                    continue
+            selected = topic_search.select(root, entries, query, previous)
+            if not modern:
+                return [{"file": e["file"], "purpose": e["metadata"]["description"]} for e in selected]
+            return selected
         entries = []
         size = 0
         for name in names:
-            if not name.startswith(("preferences/", "instructions/", "knowledge/")):
-                continue
             if len(entries) >= 32 or size + len(name) > 3000:
                 break
-            with self.markdown_path(owner_id,name).open(encoding="utf-8") as f:
+            with self.markdown_path(owner_id,name).open(encoding="utf-8", errors="replace") as f:
                 first = f.readline(100).strip()
             entry = {"file":name}
             if first.startswith("# "):
@@ -732,9 +736,9 @@ class GeneralContextStore:
             size += len(name) + len(entry.get("purpose", ""))
         return entries
 
-    def selection_catalog(self, owner_id):
+    def selection_catalog(self, owner_id, *, query="", previous=""):
         """Never include a journal body in ordinary preflight selection."""
-        entries = self.subject_index(owner_id)
+        entries = self.subject_index(owner_id, query=query, previous=previous)
         if self.uses_knowledge(owner_id):
             return entries
         for path in self.topics(owner_id)[:32]:
@@ -748,10 +752,10 @@ class GeneralContextStore:
             entry.setdefault("purpose", entry["file"].rsplit("/", 1)[-1][:-3][:80])
         return entries
 
-    def topic_catalog(self, owner_id, *, include_previews=False):
+    def topic_catalog(self, owner_id, *, include_previews=False, query="", previous=""):
         """List topics for model selection."""
         if self.uses_knowledge(owner_id):
-            return [] if include_previews else self.selection_catalog(owner_id)
+            return [] if include_previews else self.selection_catalog(owner_id, query=query, previous=previous)
         catalog = []
         for path in self.topics(owner_id)[:32]:
             if path.is_symlink() or not path.is_file():
@@ -763,7 +767,7 @@ class GeneralContextStore:
             catalog.append({"file": self.relative(path), "entries": len(entries),
                             **({"preview": [text[:100] for text, _ in samples]} if include_previews else {}),
                             "keywords": list(dict.fromkeys(k[:64] for _, keys in entries for k in keys))[:6]})
-        return catalog if include_previews else self.subject_index(owner_id) + catalog
+        return catalog if include_previews else self.subject_index(owner_id, query=query, previous=previous) + catalog
 
     def relevant(self, owner_id, text):
         words = _terms(text)
@@ -801,8 +805,9 @@ class GeneralContextStore:
         if not requested:
             result["catalog"] = self.topic_catalog(owner_id)
             return result
+        excluded = memory_search.exclusions(self.scope(owner_id))
         for name in requested:
-            if name not in self.documents(owner_id):
+            if memory_search.hidden(name, excluded) or name not in self.documents(owner_id):
                 result["missing"].append(name)
                 continue
             raw = self.markdown(owner_id, name)
@@ -810,9 +815,9 @@ class GeneralContextStore:
                 result["missing"].append(name)
                 continue
             # Topic offsets must match markdown_document.read, including CRLF and final newlines.
-            text = raw if name.startswith(meta.FOLDERS) else _editable_content(raw)
+            text = raw if memory_search.topic(name) else _editable_content(raw)
             item = page(name, text, offset, max(1, READ_WINDOW // len(requested)))
-            if name.startswith(meta.FOLDERS):
+            if memory_search.topic(name):
                 item["revision"] = md.revision(raw)
             result["files"].append(item)
             if observed is not None:

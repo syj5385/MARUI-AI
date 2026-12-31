@@ -19,13 +19,13 @@
   <link rel="apple-touch-icon" href="/conversions/cat-touch-icon.png?v=ye-ivory-1" sizes="180x180">
   <link rel="stylesheet" href="/conversions/themes.css?v=white-accent-1">
   <link rel="stylesheet" href="/keys/style.css?v=v1.0.0-logo">
-  <link rel="stylesheet" href="/conversions/style.css?v=topic-files-1">
+  <link rel="stylesheet" href="/conversions/style.css?v=search-folders-1">
   <script src="/conversions/theme.js?v=tag-palette-1"></script>
   <script defer src="/keys/actions.js?v=first-setup-1"></script>
   <script defer src="/conversions/pwa.js?v=chat-release-1"></script>
   <script defer src="/conversions/markdown-it.js"></script>
   <script defer src="/conversions/intent.js?v=topic-files-1"></script>
-  <script defer src="/conversions/app.js?v=memory-folders-1"></script>
+  <script defer src="/conversions/app.js?v=search-folders-1"></script>
   <script defer src="/conversions/runner.js?v=v1.0.0"></script>
   <script defer src="/conversions/schedules.js?v=v1.0.0-friend1"></script>
   <script defer src="/conversions/calendar.js?v=1"></script>
@@ -875,6 +875,11 @@
             <p id="memory-write-language-status" class="feedback" role="status" hidden></p>
           </div>
           <p id="general-memory-status" class="feedback" role="status" hidden></p>
+          <details id="memory-search" hidden>
+            <summary>장기기억 검색 폴더</summary>
+            <p class="muted">끄면 하위 폴더도 검색에서 제외됩니다. 문서 열기와 편집은 그대로 가능합니다.</p>
+            <div id="memory-search-folders"></div>
+          </details>
           <ul id="general-memory-topics" class="memory-tree"></ul>
           <div class="card-list inline-card-link">
             <button type="button" id="workspace-permissions" class="settings-nav-item list-row" aria-haspopup="dialog"><span>도구 승인과 외부 기억 권한</span><span class="row-chevron" aria-hidden="true">›</span></button>

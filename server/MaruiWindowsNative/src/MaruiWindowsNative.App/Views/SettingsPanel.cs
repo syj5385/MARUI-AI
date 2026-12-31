@@ -911,6 +911,41 @@ public sealed partial class SettingsPanel : UserControl
             {
                 var mem = await _app.Gateway.GetAsync("/v1/settings/memory/documents");
                 var paths = Strings(mem, "paths");
+                var folders = new StackPanel { Margin = new Thickness(8, 4, 8, 8) };
+                void ShowSearchFolders(JsonObject data)
+                {
+                    folders.Children.Clear();
+                    folders.Children.Add(Note("끄면 하위 폴더도 검색에서 제외됩니다. 문서 열기와 편집은 그대로 가능합니다."));
+                    foreach (var folder in Rows(data, "search_folders"))
+                    {
+                        var path = Str(folder, "path");
+                        var enabled = Bool(folder, "enabled");
+                        var inherited = Bool(folder, "inherited");
+                        var toggle = Toggle(folders, path, enabled && !inherited);
+                        toggle.IsEnabled = !inherited;
+                        toggle.Click += async (_, _) =>
+                        {
+                            folders.IsEnabled = false;
+                            try
+                            {
+                                var saved = await _app.Gateway.PutAsync("/v1/settings/memory/search-folders",
+                                    Obj("path", path, "enabled", toggle.IsChecked == true));
+                                ShowSearchFolders(saved);
+                            }
+                            catch (Exception ex)
+                            {
+                                toggle.IsChecked = enabled;
+                                MaruiDialog.Show("검색 설정 저장 실패: " + ex.Message);
+                            }
+                            finally { folders.IsEnabled = true; }
+                        };
+                    }
+                }
+                if (Rows(mem, "search_folders").Count > 0)
+                {
+                    ShowSearchFolders(mem);
+                    treeHost.Children.Add(new Expander { Header = "장기기억 검색 폴더", Content = folders, Padding = new Thickness(12,6,0,6) });
+                }
                 Button Document(string path)
                 {
                     var url = "/v1/settings/memory/documents/" + string.Join("/", path.Split('/').Select(Uri.EscapeDataString));
