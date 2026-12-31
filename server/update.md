@@ -4,6 +4,10 @@
 
 ## 2027-01-01 (KST)
 
+### External jobs in private conversations
+
+Register pull workers with separate credentials and allowed task kinds. Start, inspect, cancel and explicitly resume tasks from their original conversation. Gateway records progress, rejects stale attempts and sends one result per completed attempt. Interrupted jobs remain stopped until reviewed. See [the API guide](docs/external-jobs.md).
+
 ### Phone automation
 
 Keep existing schedules and prior claims. Carry receipt time and app source into action decisions, constrain tool arguments before reading records and recheck permissions at dispatch. Track lookup failures, confirmed writes and uncertain outcomes per record.

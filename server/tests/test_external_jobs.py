@@ -1,0 +1,263 @@
+import asyncio
+import json
+import time
+
+import pytest
+from test_gateway import KEY, OTHER, session
+from test_gateway import server as server_fixture
+
+from app import external_jobs as ext
+
+server = server_fixture
+
+pytestmark = pytest.mark.asyncio
+W = "/v1/workers"
+J = "/v1/external-jobs"
+LINK = "https://github.com/example/thing/pull/"
+
+
+async def setup(client):
+    sid = (await session(client)).split("/")[-1]
+    db = client.gateway.db
+    async with db.tx():
+        await db.run(
+            """INSERT INTO turns(turn_id,session_id,request_id,status,input,created_at)
+                    VALUES('user_turn',?,'unique','completed','"test"',?)""",
+            (sid, time.time()),
+        )
+    r = await client.post(W, headers=KEY, json={"worker": "mac", "kinds": ["review"], "link_prefix": LINK})
+    assert r.status_code == 201, r.text
+    auth = {"Authorization": "Bearer " + r.json()["token"]}
+    data = {
+        "session_id": sid,
+        "turn_id": "user_turn",
+        "task": "Check tests",
+        "worker": "mac",
+        "kind": "review",
+    }
+    return sid, auth, data
+
+
+async def submit(c, data):
+    r = await c.post(J, headers=KEY, json=data)
+    assert r.status_code == 201, r.text
+    return r.json()["job_id"]
+
+
+async def claim(c, auth):
+    r = await c.post(W + "/claim", headers=auth)
+    assert r.status_code == 200, r.text
+    return r.json()["job"]
+
+
+async def test_isolated_delivery_and_retries(server):
+    sid, a, data = await setup(server)
+    jid = await submit(server, data)
+    assert jid == await submit(server, data)
+    assert (await server.post(J, headers=KEY, json=dict(data, task="other"))).status_code == 409
+    assert (await server.post(J, headers=OTHER, json=data)).status_code == 404
+    assert (await server.post(W + "/claim", headers=KEY)).status_code == 401
+    assert (await server.get(J, headers=a, params={"session_id": sid})).status_code == 401
+    claims = await asyncio.gather(claim(server, a), claim(server, a))
+    (job,) = [j for j in claims if j]
+    assert job["job_id"] == jid and "session_id" not in job
+    base = W + "/jobs/" + jid
+    lease = {"attempt": 1, "lease": job["lease"]}
+    p = dict(lease, sequence=1, stage="test")
+    assert (await server.post(base + "/progress", headers=a, json=p)).status_code == 200
+    assert (await server.post(base + "/progress", headers=a, json=p)).status_code == 409
+    assert (
+        await server.post(base + "/heartbeat", headers=a, json=dict(lease, attempt=2))
+    ).status_code == 409
+    done = dict(lease, status="completed", summary="Reviewed", url=LINK + "42")
+    assert (
+        await server.post(base + "/complete", headers=a, json=dict(done, url="https://other.test/1"))
+    ).status_code == 422
+    for _ in range(2):
+        assert (await server.post(base + "/complete", headers=a, json=done)).status_code == 200
+    assert (
+        await server.post(base + "/complete", headers=a, json=dict(done, summary="changed"))
+    ).status_code == 409
+    result = await server.get("/v1/sessions/automation/messages", headers=KEY, params={"sid": sid})
+    (item,) = result.json()["data"]
+    assert LINK + "42" in item["message"]["content"] and item["session_id"] == sid
+    assert (
+        len(
+            (await server.get(J + "/" + jid + "/logs", headers=KEY, params={"session_id": sid})).json()[
+                "events"
+            ]
+        )
+        == 4
+    )
+
+
+async def test_controls_and_expiry(server):
+    sid, a, data = await setup(server)
+    jid = await submit(server, data)
+    path = J + "/" + jid
+    worker = W + "/jobs/" + jid
+    body = {"session_id": sid, "expected_attempt": 1}
+    job = await claim(server, a)
+    lease = {"attempt": 1, "lease": job["lease"]}
+    assert (await server.post(path + "/cancel", headers=OTHER, json=body)).status_code == 404
+    assert (await server.post(path + "/cancel", headers=KEY, json=body)).json()[
+        "status"
+    ] == "cancel_requested"
+    assert (await server.post(worker + "/heartbeat", headers=a, json=lease)).json()["action"] == "cancel"
+    assert (
+        await server.post(
+            worker + "/complete", headers=a, json=dict(lease, status="cancelled", summary="Stopped")
+        )
+    ).is_success
+    assert (await server.post(path + "/resume", headers=KEY, json=body)).json()["attempt"] == 2
+    assert (await server.post(path + "/resume", headers=KEY, json=body)).status_code == 409
+    assert (await claim(server, a))["attempt"] == 2
+    assert (await server.post(worker + "/heartbeat", headers=a, json=lease)).status_code == 409
+    db = server.gateway.db
+    async with db.tx():
+        await db.run("UPDATE external_jobs SET deadline=1")
+        await ext.expire(db)
+    assert await claim(server, a) is None
+    assert (await server.get(path, headers=KEY, params={"session_id": sid})).json()[
+        "status"
+    ] == "interrupted"
+    assert (
+        await server.post(path + "/resume", headers=KEY, json=dict(body, expected_attempt=2))
+    ).is_success
+    third = await claim(server, a)
+    irreversible = {
+        "attempt": 3,
+        "lease": third["lease"],
+        "sequence": 1,
+        "stage": "publishing",
+        "irreversible": True,
+    }
+    assert (await server.post(worker + "/progress", headers=a, json=irreversible)).is_success
+    assert (
+        await server.post(path + "/cancel", headers=KEY, json=dict(body, expected_attempt=3))
+    ).status_code == 409
+    assert (await server.delete(W + "/mac", headers=KEY)).is_success
+    assert (await server.post(W + "/claim", headers=a)).status_code == 401
+
+
+async def test_agent_permissions_and_origin(server, monkeypatch):
+    sid, a, _data = await setup(server)
+    db = server.gateway.db
+    turn = {"owner_id": "first", "turn_id": "user_turn", "session_id": sid, "input": '"test"'}
+    cmd = {"action": "start", "kind": "review", "worker": "mac", "task": "Check"}
+
+    async def decision(*args, **kw):
+        return approved
+
+    monkeypatch.setattr(server.gateway.approvals, "request", decision)
+    async with db.tx():
+        await db.run("UPDATE turns SET status='running' WHERE turn_id='user_turn'")
+    for approved in [False, True]:
+        success, result = await server.gateway.call_general_tool(turn, asyncio.Event(), ext.NAME, cmd)
+        assert success == approved, result
+    assert json.loads(result)["status"] == "queued"
+    async with db.tx():
+        await db.run("UPDATE turns SET archived=1 WHERE turn_id='user_turn'")
+    assert await claim(server, a) is None
+
+
+async def test_chat_dispatch_to_worker(server, monkeypatch):
+    from app import schedules
+
+    async def classify(*args, **kw):
+        return '{"action":"none"}'
+
+    monkeypatch.setattr(schedules.auxiliary, "auxiliary", classify)
+    sid, auth, _data = await setup(server)
+    async with server.gateway.db.tx():
+        await server.gateway.db.run(
+            "UPDATE clients SET general_tool_approval_mode='auto' WHERE owner_id='first'"
+        )
+    message = "external-job-probe " + json.dumps(
+        {"action": "start", "worker": "mac", "kind": "review", "task": "Inspect"}
+    )
+    result = await server.post("/v1/sessions/" + sid + "/chat", headers=KEY, json={"message": message})
+    assert result.is_success and "queued" in result.text, result.text
+    job = await claim(server, auth)
+    assert job and job["task"] == "Inspect"
+
+
+async def test_worker_scope_rotation_and_duplicate_registration(server):
+    _sid, a, data = await setup(server)
+    second = await server.post(W, headers=OTHER, json={"worker": "mac", "kinds": ["review"]})
+    auth = {"Authorization": "Bearer " + second.json()["token"]}
+    assert (
+        await server.post(W, headers=KEY, json={"worker": "mac", "kinds": ["other"]})
+    ).status_code == 409
+    assert (await server.post(J, headers=KEY, json=dict(data, kind="other"))).status_code == 403
+    await submit(server, data)
+    assert not await claim(server, auth)
+    db = server.gateway.db
+    async with db.tx():
+        await db.run("UPDATE clients SET token_hash='changed' WHERE owner_id='first'")
+    assert (await server.post(W + "/claim", headers=a)).status_code == 401
+
+
+async def test_diagnostics_scoped_and_cancel_before_claim(server):
+    sid, auth, data = await setup(server)
+    db = server.gateway.db
+    async with db.tx():
+        r = await ext.command(
+            db, "first", sid, None, ext.Command(action="diagnose", turn_id=data["turn_id"])
+        )
+        assert r["status"] == "completed" and "input" not in r
+        with pytest.raises(ext.Rejected):
+            await ext.command(
+                db, "second", sid, None, ext.Command(action="diagnose", turn_id=data["turn_id"])
+            )
+    jid = await submit(server, data)
+    body = {"session_id": sid, "expected_attempt": 1}
+    for _ in range(2):
+        rc = await server.post(J + "/" + jid + "/cancel", headers=KEY, json=body)
+        assert rc.json()["status"] == "cancelled"
+    assert await claim(server, auth) is None
+    notes = await server.get("/v1/sessions/automation/messages", headers=KEY, params={"sid": sid})
+    assert len(notes.json()["data"]) == 1
+
+
+async def test_enrollment_cli(server, monkeypatch):
+    from app import register_worker
+
+    db = server.gateway.db
+    monkeypatch.setattr(register_worker, "Store", lambda: ext_store(db))
+    token = "ew_" + "z" * 43
+    await register_worker.enroll(
+        {
+            "owner_id": "first",
+            "worker_hash": ext.digest(token),
+            "registration": {"worker": "local", "kinds": ["analysis"]},
+        }
+    )
+    assert await claim(server, {"Authorization": "Bearer " + token}) is None
+
+
+def ext_store(db):
+    return type(db)(db.path)
+
+
+async def test_worker_replaced_during_approval(server, monkeypatch):
+    sid, auth, _ = await setup(server)
+    db = server.gateway.db
+    async with db.tx():
+        await db.run("UPDATE turns SET status='running' WHERE turn_id='user_turn'")
+
+    async def approve(*args, **kw):
+        assert (await server.delete(W + "/mac", headers=KEY)).is_success
+        assert (await server.post(W, headers=KEY, json={"worker": "mac", "kinds": ["review"]})).is_success
+        return True
+
+    monkeypatch.setattr(server.gateway.approvals, "request", approve)
+    turn = {"owner_id": "first", "turn_id": "user_turn", "session_id": sid, "input": '"test"'}
+    ok, result = await server.gateway.call_general_tool(
+        turn,
+        asyncio.Event(),
+        ext.NAME,
+        {"action": "start", "worker": "mac", "kind": "review", "task": "Check"},
+    )
+    assert not ok and "worker_changed" in result
+    assert (await server.post(W + "/claim", headers=auth)).status_code == 401

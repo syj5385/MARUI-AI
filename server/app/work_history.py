@@ -10,7 +10,7 @@ LABELS = {
     "notification_delete":"알림 복사본 삭제", "mobile_summary":"스마트폰 수집 현황",
     "tool_search": "사용 가능한 도구 검색", "tool_describe": "도구 사용법 확인",
     "tool_call": "도구 호출", "tool_secure_input": "보안 입력 요청",
-    "general_fact_lookup": "연결된 자료 조회", "send_notification": "알림 요청",
+    "general_fact_lookup": "연결된 자료 조회", "send_notification": "알림 요청", "external_job": "외부 작업 관리",
     "marui_terminal": "터미널 작업", "ubuntu_runner_shell": "우분투 작업",
     "terminal_run_code": "코드 실행",
     "calendar_list": "일정 조회", "calendar_create": "일정 등록",

@@ -770,6 +770,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         comparison = asyncio.create_task(tool_library.index_existing(db))
         maintenance = asyncio.create_task(storage_management.automatic(db))
         timer = asyncio.create_task(schedules.worker(service))
+        external_timer = asyncio.create_task(external_jobs.sweep(db))
         db.optimize_wake=asyncio.Event()
         optimizer=asyncio.create_task(tool_optimization.worker(service))
         from . import key_runner
@@ -789,6 +790,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             await asyncio.gather(maintenance,return_exceptions=True)
             optimizer.cancel()
             await asyncio.gather(optimizer,return_exceptions=True)
+            external_timer.cancel()
+            await asyncio.gather(external_timer, return_exceptions=True)
             timer.cancel()
             await asyncio.gather(timer, return_exceptions=True)
             comparison.cancel()
@@ -3182,6 +3185,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     calendar_events.routes(app,db,Owner)
     from . import mobile_chat, mobile_data
     mobile_data.routes(app, service, Owner, ApiError)
+    from . import external_jobs
+    external_jobs.routes(app,service,Owner,ApiError)
     schedules.routes(app, service, Owner, session_row, current_turn, ApiError)
     friends.routes(
         app, db, service, Owner, ApiError,

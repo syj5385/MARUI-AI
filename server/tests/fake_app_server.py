@@ -651,6 +651,11 @@ for line in sys.stdin:
             send(id=rid,result=result)
             memory_call(thread,turn,"sms_list",json.loads(text.split(" ",1)[1]),write_reference=True)
             continue
+        if text.startswith("external-job-probe "):
+            assert "external_job" in dynamic_tool_names[thread]
+            send(id=rid,result=result)
+            memory_call(thread,turn,"external_job",json.loads(text.split(" ",1)[1]),write_reference=True)
+            continue
         if text.startswith("notification-probe "):
             assert "send_notification" in dynamic_tool_names[thread]
             send(id=rid,result=result)
