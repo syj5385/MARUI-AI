@@ -10,7 +10,7 @@ button:hover,a:hover{text-decoration:underline;text-underline-offset:4px}
 :focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:3px}
 [hidden]{display:none!important}
 svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.row,header,.toolbar,.identity,.actions,.stage,.brand,.time,.state,.by,.meta,.choices{display:flex;align-items:center}
+.row,.identity,.actions,.stage,.time,.state,.meta{display:flex;align-items:center}
 article{container-type:inline-size;background:transparent;--status:var(--blue);--wash:var(--pale)}
 article[data-mode=done]{--status:var(--ok);--wash:color-mix(in srgb,var(--ok) 8%,var(--bg-surface))}
 article:is([data-mode=lost],[data-mode=blocked]){--status:var(--warn);--wash:color-mix(in srgb,var(--warn) 8%,var(--bg-surface))}
@@ -54,7 +54,7 @@ p{margin:5px 0 0;font-size:0.875rem;line-height:1.6}
 .actions button{min-height:44px}
 .actions svg{width:16px;height:16px}
 .actions #control{margin-left:auto;color:var(--danger)}
-.actions #control.resume{color:var(--blue)}
+
 #history{padding:16px 0 4px;border-bottom:1px solid var(--line);font-size:0.8125rem}
 #history div{display:grid;grid-template-columns:5em minmax(0,1fr);gap:12px;padding:5px 0}
 #history time{color:var(--muted);font-variant-numeric:tabular-nums}
@@ -63,7 +63,7 @@ p{margin:5px 0 0;font-size:0.875rem;line-height:1.6}
 #confirm .row{justify-content:flex-end;gap:22px;font-size:0.875rem}#yes{color:var(--danger);font-weight:650}
 #toggle[aria-expanded=true] svg{transform:rotate(180deg)}
 @container(max-width:470px){
- .pad{padding:3px 0 0}.meta,.identity{font-size:0.75rem}.meta{gap:6px}.stage{margin:22px -5px 17px}.stage li{font-size:0.75rem}
+ .pad{padding:3px 0 0}.meta,.identity{font-size:0.75rem}.meta{gap:6px}.stage{margin:22px 0 17px}.stage li{font-size:0.75rem}
  .job-strip{padding:14px;min-height:106px}.art{width:83px}.state{font-size:0.9375rem}.job-strip p{font-size:0.8125rem}
  .actions{min-height:56px;gap:0 14px;font-size:0.8125rem}
 }
@@ -105,7 +105,7 @@ p{margin:5px 0 0;font-size:0.875rem;line-height:1.6}
 <path d="M91 79q0-5 6-5t6 5v4H91Z" fill="var(--bg-surface)"/>
 <path d="M23 28v12m-6-6h12m96-15v8m-4-4h8" stroke-width="2.3"/>
 <circle cx="34" cy="15" r="2" fill="currentColor" stroke="none"/></svg></div>
-<p hidden id="summary"></p><div id="statusNote" role="status"></div><button hidden id="retry">다시 조회</button><div id="history" hidden></div>
+<p hidden id="summary"></p><nav hidden id="pages" aria-label="결과 페이지"></nav><div id="statusNote" role="status"></div><button hidden id="retry">다시 조회</button><div id="history" hidden></div>
 <div class="actions"><button id="toggle" aria-expanded="false" aria-controls="history">작업 기록</button><button hidden id="control"></button></div>
 <div id="confirm" hidden><p>작업을 취소할까요? 수정한 파일은 남아 있어 나중에 이어서 작업할 수 있습니다.</p><div class="row"><button id="no">계속 진행</button><button id="yes">취소 요청</button></div></div>
 </div></article><script>
@@ -123,6 +123,39 @@ function tick(){
  el('elapsed').textContent=clock(Math.max(0,end-job.started))
 }
 function closeConfirm(){confirmAttempt=null;el('confirm').hidden=true}
+function page(target,offset,total,size,draw){
+ if(total<=size)return
+ const controls=document.createElement('span')
+ controls.className='row'
+ controls.style.justifyContent='space-between'
+ const back=text('button','이전'),more=text('button','다음')
+ back.disabled=offset===0
+ more.disabled=offset+size>=total
+ back.onclick=()=>draw(offset-size)
+ more.onclick=()=>draw(offset+size)
+ controls.append(back,text('span',(offset/size+1)+' / '+Math.ceil(total/size)),more)
+ target.append(controls)
+}
+function resultPage(offset=0){
+ const lines=Array.from(job.result?.summary||'')
+ const pages=el('pages')
+ pages.replaceChildren()
+ pages.hidden=lines.length<=260
+ el('summary').textContent=lines.slice(offset,offset+260).join('')
+ page(pages,offset,lines.length,260,resultPage)
+}
+function logPage(offset=0){
+ const history=job.history
+ const log=el('history')
+ log.replaceChildren(text('h2','작업 기록'))
+ for(const e of history.slice().reverse().slice(offset,offset+5)){
+   const row=text('div','')
+   const detail=e.message||phases[e.stage]||phases[e.event]||'단계 변경'
+   row.append(text('time',new Date(e.at*1000).toTimeString().slice(0,8)),text('span',e.attempt+'차 · '+detail))
+   log.append(row)
+ }
+ page(log,offset,history.length,5,logPage)
+}
 function render(data){
  job=data;received=performance.now();tick()
  const {kind,status,stage,attempt,result,history}=job
@@ -145,19 +178,14 @@ function render(data){
  const url=result?.url
  el('state').innerHTML=running?'<span class="wave" aria-hidden="true"><b></b><b></b><b></b><b></b></span>':icon(done?'check':status==='cancelled'?'stop':'warn')
  el('state').append(document.createTextNode(done&&url?'PR 등록 완료':phases[phase]||'작업 진행 중'))
- el('desc').textContent=running?((status==='running'&&last?.message)||hints[phase]||'Mac에서 작업하고 있어요.'):done?'작업 결과를 확인하세요.':(result?.summary||'작업 상태를 확인하세요.').slice(0,150)
+ el('desc').textContent=running?((status==='running'&&last?.message)||hints[phase]||'Mac에서 작업하고 있어요.'):done?'작업 결과를 확인하세요.':(result?.summary?.length>150?'아래에서 세부 내용을 확인하세요.':result?.summary||'작업 상태를 확인하세요.')
  el('summary').hidden=!result?.summary||(!done&&result.summary.length<=150)
- el('summary').textContent=result?.summary||''
+ resultPage()
  el('pr').hidden=!url
  if(url)el('pr').textContent='PR #'+url.split('/').pop()+' 열기 ↗'
  el('control').hidden=!['queued','running'].includes(status)
  el('control').textContent='작업 취소'
- el('history').replaceChildren(text('h2','작업 기록'))
- for(const e of history){
-   const row=text('div','')
-   row.append(text('time',new Date(e.at*1000).toTimeString().slice(0,8)),text('span',e.attempt+'차 · '+(e.message||phases[e.stage]||phases[e.event]||'단계 변경')))
-   el('history').append(row)
- }
+ logPage()
 }
 function schedule(){
  clearTimeout(timer)
