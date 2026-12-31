@@ -42,6 +42,8 @@ public static class TurnUsage
         var text = new StringBuilder("토큰 사용량");
         var models = Strings(info, "models");
         if (models.Count > 0) text.Append("\n모델  ").AppendJoin(", ", models);
+        else if (Str(Child(turn, "usage"), "actual_model") is { Length: > 0 } actual)
+            text.Append("\n모델  ").Append(actual);
         foreach (var key in new[] { "main", "auxiliary" })
         {
             var part = Child(info, key);

@@ -948,7 +948,7 @@ curl -sS --cacert "$GATEWAY_CA" \
 | `GET /ready` | 백엔드가 요청을 받을 준비가 됐는지 확인합니다. |
 | `GET /v1/capabilities` | 현재 키의 백엔드 권한과 서버 기능, 제한을 확인합니다. |
 | `GET /v1/models` | 허용한 Codex 및 Claude Code 모델 ID를 조회합니다. |
-| `GET /v1/claude/models` | 현재 키의 Claude 로그인 상태, 모델 별칭과 추론 강도를 조회합니다. |
+| `GET /v1/claude/models` | 현재 키의 Claude 로그인 상태, 계정에서 조회한 버전별 모델 ID와 추론 강도를 조회합니다. |
 | `POST /v1/tts` | Gateway 키로 텍스트를 보내고 MP3를 받습니다. 음성 합성에는 Microsoft Edge 온라인 서비스를 사용합니다. |
 | `GET /v1/antigravity/models` | 계정에서 사용할 수 있는 모델과 기본값을 조회합니다. |
 | `GET /v1/skills` | 연결된 키의 내장·Markdown 스킬과 하위 파일을 조회합니다. |
@@ -1024,7 +1024,7 @@ Gateway의 BackendManager는 제공자와 인스턴스 이름으로 연결을 �
    docker compose exec claude marui-claude OWNER_ID status
    ```
 
-6. 같은 Gateway 키로 채팅 웹(`/conversions`)을 새로고침합니다. **새 일반 대화 → 모델 선택**에서 Claude Code의 Sonnet, Opus, Haiku 중 하나를 선택해 메시지를 보냅니다.
+6. 같은 Gateway 키로 채팅 웹(`/conversions`)을 새로고침합니다. **새 일반 대화 → 모델 선택**에서 Claude Code의 Sonnet, Opus, Haiku 계열과 버전을 선택합니다. 설정의 기본 모델과 새 채팅은 로그인한 Claude Code가 제공하는 버전 목록을 공유합니다. API 키 방식에서는 Anthropic Models API를 조회합니다. 목록에 없는 이전 버전은 선택할 수 없습니다. 조회 실패 시 로그인과 연결을 확인한 뒤 새로고침하세요. 응답의 토큰 사용량에서 Claude가 보고한 모델 ID를 확인합니다.
 
 ### 로그아웃과 계정 변경
 

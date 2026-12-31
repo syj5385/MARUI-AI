@@ -316,6 +316,12 @@ public class LiveProgressTest {
     }
 
     @Test
+    public void claudeVersionInUsage() {
+        JSONObject turn = obj("usage", obj("actual_model", "claude-opus-4-6"));
+        assertTrue(WorkProgress.breakdownText(turn).contains("claude-opus-4-6"));
+    }
+
+    @Test
     public void cachedInputsAreCountedOnce() {
         JSONObject part = obj("input_tokens",1000,"output_tokens",55,"cached_input_tokens",900,
                 "model_calls",1,"reasoning_output_tokens",5);
