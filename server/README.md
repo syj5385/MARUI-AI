@@ -2,7 +2,7 @@
 
 When linking a vault account, choose manual (default), conditional or automatic secret approval. Automatic approval applies to future uses of the link. Tool execution approval is separate. Temporary secrets have no persistent policy.
 
-In the Windows app, select part of an AI answer and press Ctrl+C to paste Markdown text into another editor. Windows settings Back moves to the parent. The new topic button sits below the timeline and notification cards have black outlines.
+Windows uses neutral switches and contrast-aware calendar dates. In the Windows app, select part of an AI answer and press Ctrl+C to paste Markdown text into another editor. Windows settings Back moves to the parent. The new topic button sits below the timeline and notification cards have black outlines.
 
 Timeline follow-up questions use a theme-colored line. After secure input, the answer continues under the same topic without an extra user question. Clarification replies stay in that topic. Windows shows the Marui icon and name, animated dots, elapsed time and the current step until the run finishes.
 

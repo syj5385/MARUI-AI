@@ -230,6 +230,30 @@
         </Setter>
     </Style>
 
+    <Style x:Key="CalendarDayStyle" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardButtonFocus}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Day" CornerRadius="8" Background="{TemplateBinding Background}"
+                            BorderBrush="Transparent" BorderThickness="1">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Day" Property="BorderBrush" Value="{DynamicResource TextMutedBrush}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <SolidColorBrush x:Key="SwitchOffBrush" Color="#E5E7EB"/>
+    <SolidColorBrush x:Key="SwitchEdgeBrush" Color="#9CA3AF"/>
+    <SolidColorBrush x:Key="SwitchOnBrush" Color="#4B5563"/>
+    <SolidColorBrush x:Key="SwitchKnobBrush" Color="#FFFFFF"/>
+
     <!-- Unified Toggle Switch (mirrors Android Switch across all settings) -->
     <Style x:Key="ToggleSwitchStyle" TargetType="CheckBox">
         <Setter Property="Cursor" Value="Hand" />
@@ -238,8 +262,8 @@
             <Setter.Value>
                 <ControlTemplate TargetType="CheckBox">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border x:Name="Track" Width="42" Height="24" CornerRadius="12" Background="{DynamicResource BgSubtleBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
-                            <Border x:Name="Thumb" Width="18" Height="18" CornerRadius="9" Background="{DynamicResource BgSurfaceBrush}" HorizontalAlignment="Left" Margin="2,0">
+                        <Border x:Name="Track" Width="42" Height="24" CornerRadius="12" Background="{DynamicResource SwitchOffBrush}" BorderBrush="{DynamicResource SwitchEdgeBrush}" BorderThickness="1">
+                            <Border x:Name="Thumb" Width="18" Height="18" CornerRadius="9" Background="{DynamicResource SwitchOnBrush}" HorizontalAlignment="Left" Margin="2,0">
                                 <Border.Effect>
                                     <DropShadowEffect BlurRadius="4" ShadowDepth="1" Opacity="0.2" />
                                 </Border.Effect>
@@ -249,10 +273,10 @@
                     </StackPanel>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource PrimaryBrush}" />
-                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource SwitchOnBrush}" />
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource SwitchOnBrush}" />
                             <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
-                            <Setter TargetName="Thumb" Property="Background" Value="{DynamicResource PrimaryContrastBrush}" />
+                            <Setter TargetName="Thumb" Property="Background" Value="{DynamicResource SwitchKnobBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

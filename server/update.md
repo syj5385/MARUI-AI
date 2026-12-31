@@ -4,6 +4,11 @@
 
 ## 2026-12-31 (KST)
 
+### Windows switch and calendar colors
+
+- Common and settings switches share neutral tracks and knobs. Today and the selected calendar date use whichever of white and black gives higher contrast. Hover keeps the date fill intact.
+- Contrast tests cover all eleven themes, custom accents and 256 gray levels. Synthetic WPF fixtures check both switch templates and highlighted dates. No model or tool changes.
+
 ### Windows answer selection and table wrapping
 
 - AI answer tables share the available document width and wrap cell text on resize. WPF tests compare Korean descriptions and unbroken identifiers at 320, 900 and 390 DIP.

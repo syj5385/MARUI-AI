@@ -112,6 +112,7 @@ public class WindowsViewTests
                     { Content = new StringContent("""{"error":{"message":"전송 거부"}}""") });
             string body = request.RequestUri.AbsolutePath switch
             {
+                "/v1/sessions/automation/calendar" => """{"personal":true,"tools":false,"items":[]}""",
                 "/v1/sessions/automation/inbox" => """
                     {"unread":1,"items":[{"id":"one","title":"아침 알림","seen":false,"preview":"읽지 않은 알림"},
                     {"id":"two","title":"어제 알림","seen":true,"preview":"읽은 알림"}]}
@@ -1152,6 +1153,7 @@ public class WindowsViewTests
             theme.SetFontSize(oldFont);
             Flush();
             CheckTrayNotifications(app, theme, Flush);
+            CheckCalendar(surface, app, theme, Flush);
             typeof(DesktopApp).GetProperty("KeyStore")!.SetValue(app, new DpapiKeyStore(root.FullName));
             CheckSystemFrame(app, Flush);
             window.Hide();
@@ -1325,6 +1327,41 @@ public class WindowsViewTests
         RightClick();
         flush();
         Assert.Empty(app.Windows.OfType<TrayPopupWindow>());
+    }
+
+    private static void CheckCalendar(Grid surface, DesktopApp app, ThemeManager theme, Action flush)
+    {
+        surface.Width = 390;
+        surface.Height = 600;
+        var calendar = new CalendarPanelControl(app);
+        surface.Children.Add(calendar);
+        flush();
+        var filters = Find<CheckBox>(calendar).ToArray();
+        Assert.Equal(2, filters.Length);
+        var styles = new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/MaruiWindowsNative;component/Views/SettingsResources.xaml")
+        };
+        var setting = new CheckBox { Content = "설정", Style = (Style)styles["SettingsSwitch"],
+            VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24,0,24,12) };
+        surface.Children.Add(setting);
+        static Color Track(CheckBox box, string part) =>
+            ((SolidColorBrush)Assert.IsType<Border>(box.Template.FindName(part,box)).Background).Color;
+        foreach (var (accent, ink, name) in new[] { ("#102540",Colors.White,"dark"), ("#FFED95",Colors.Black,"light") })
+        {
+            theme.SetTheme("pure-white",accent);
+            setting.IsChecked = ink == Colors.White;
+            flush();
+            var number = Find<Button>(calendar).Where(b => b.Content is StackPanel)
+                .SelectMany(b => ((StackPanel)b.Content).Children.OfType<TextBlock>())
+                .Single(t => t.Text == DateTime.Today.Day.ToString());
+            Assert.Equal(ink, ((SolidColorBrush)number.Foreground).Color);
+            Assert.Equal(Color.FromRgb(75,85,99),Track(filters[0],"Track"));
+            Assert.Equal(Color.FromRgb(229,231,235),Track(filters[1],"Track"));
+            Assert.Equal(Track(filters[setting.IsChecked == true ? 0 : 1],"Track"),Track(setting,"Rail"));
+            Snapshot(surface,"calendar-" + name);
+        }
+        surface.Children.Clear();
     }
 
     private static void CheckMarkdownCopy(Grid surface, ThemeManager theme, Action flush)
