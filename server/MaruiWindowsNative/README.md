@@ -15,7 +15,7 @@ Timeline follow-up questions use a theme-colored line. After secure input, the a
 ## Window and chat controls
 
 - Settings Back, Escape and mouse Back move up a level. Switching between neighboring categories never adds a Back step. Mouse Forward reopens the child. The split menu and its selected page count as one level. Text size does not determine the navigation width.
-- Open 개인화 Rule for personal documents. Top-level files open directly. Tool and external memory permissions remain in a separate policy document.
+- Open 개인화 Rule for personal documents. Expand 장기기억 검색 폴더 to exclude folders and their descendants from automatic search across devices. Direct file access remains available. Top-level files open directly. Tool and external memory permissions remain in a separate policy document.
 - Use the two schedule filters or the add button. Task Runner shows disk usage and connection state. The friends page separates requests from shared chats.
 - Use + in 개선 요구사항 to enter a title (up to 50 characters) and content (up to 1,000). All authenticated Gateway users can edit and delete. The pencil opens the full text.
 - Conversation timestamps use Korean time. Transcript text and the composer fill the pane. Embedded cards respect the configured percentage.

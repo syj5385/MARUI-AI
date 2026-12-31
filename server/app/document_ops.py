@@ -3,7 +3,7 @@ import json
 import time
 from dataclasses import asdict
 
-from . import topic_search, memory_language, document_metadata as meta, document_files as md, document_context as context
+from . import memory_search, topic_search, memory_language, document_metadata as meta, document_files as md, document_context as context
 from . import document_sections
 from .general_context import MEMORY, DEFAULT_DOCUMENTS, GeneralContextStore, READ_WINDOW, page, validate_document
 from .general_instructions import general_session_message, memory_veto, visible_request
@@ -150,7 +150,7 @@ async def apply(db,owner,changes,actor,reason,*,allowed=None,reads=None,section_
         await publish(db,owner,scope,root,{k:old[k] for k in changed},changed,actor,reason)
         if modern:
             # Never serve stale body terms. Reuse the cached vector only for unchanged metadata.
-            topics = [k for k in changed if k.startswith(meta.FOLDERS)]
+            topics = [k for k in changed if memory_search.topic(k)]
             if topics:
                 unchanged = {k for k in topics if old[k] and new[k] and meta.description(old[k]) == meta.description(new[k])}
                 topic_search.invalidate(root, topics, unchanged)
@@ -198,7 +198,7 @@ def read_page(turn, scope, name, raw, offset=0, budget=READ_WINDOW):
         end = max(end, offset + len(data["content"]))
     if end or not raw:
         reads[scope, name] = (rev, end)
-    if scope == "shared" and name.startswith(meta.FOLDERS) and "_topic_versions" in turn:
+    if scope == "shared" and memory_search.topic(name) and "_topic_versions" in turn:
         turn["_topic_versions"][name] = (rev, end == len(raw))
     return {**data, "exists": True, "revision": rev}
 
@@ -218,7 +218,7 @@ def selected_outlines(root, paths):
     """Keep initial hints compact and use the same IDs and pagination as outline."""
     outlines = {}
     for name in paths:
-        if name != MEMORY and not name.startswith(meta.FOLDERS):
+        if name != MEMORY and not memory_search.topic(name):
             continue
         try:
             raw = md.read(root, name)
@@ -239,7 +239,7 @@ def selected_outlines(root, paths):
 
 def section_document(root, turn, args, offset):
     name = args.get("path")
-    if not isinstance(name, str) or (name != MEMORY and not name.startswith(meta.FOLDERS)):
+    if not isinstance(name, str) or (name != MEMORY and not memory_search.topic(name)):
         fail("document_scope_conflict")
     reading = args["action"] == "read_section"
     fields = {"action", "scope", "path", "offset", "expected_revision"}
@@ -254,7 +254,7 @@ def section_document(root, turn, args, offset):
         check_version(raw, args)
     revision = md.revision(raw)
     versions = turn.get("_topic_versions")
-    if versions is not None and name.startswith(meta.FOLDERS) and versions.get(name, (None, False))[0] != revision:
+    if versions is not None and memory_search.topic(name) and versions.get(name, (None, False))[0] != revision:
         versions[name] = (revision, False)
     sections = document_sections.outline(raw)
     if not reading:
@@ -290,7 +290,7 @@ def read_many(root, turn, args, allowed):
         fail("too_many_documents")
     files, missing, errors = {}, [], []
     for name in names:
-        if not name.startswith(meta.FOLDERS) or (allowed is not None and name not in allowed):
+        if not memory_search.topic(name) or (allowed is not None and name not in allowed):
             errors.append({"path": name, "error": "document_scope_conflict"})
             continue
         try:
@@ -365,7 +365,10 @@ async def run(service,turn,signal,args):
                 fail("document_search_query_required")
             if op == "search" and name is not None and not isinstance(name, str):
                 fail()
+            excluded = memory_search.exclusions(root)
             for key in md.files(root):
+                if memory_search.hidden(key, excluded):
+                    continue
                 if op == "search" and name is not None and key != name:
                     continue
                 if key.startswith("memory/") and db.general_context.uses_knowledge(owner):
@@ -384,7 +387,7 @@ async def run(service,turn,signal,args):
                     excerpt=meta.description(text) or ""
                 items.append(dict(path=key,revision=md.revision(text),offset=index,excerpt=excerpt))
             if op == "list":
-                items.extend(dict(path=folder, kind="folder") for folder in md.empty_folders(root))
+                items.extend(dict(path=folder, kind="folder") for folder in md.empty_folders(root) if not memory_search.hidden(folder, excluded))
             results = items[offset:offset+40]
             if op == "search" and scope == "shared" and (versions := turn.get("_topic_versions")) is not None:
                 for item in results:

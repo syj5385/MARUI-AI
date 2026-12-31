@@ -143,7 +143,8 @@ public class WindowsViewTests
                 "/v1/tool-library/vault" => """{"items":[{"id":"one","label":"연습 계정","category":"일반","fields":[]}],"links":[{"tool_id":"link","target":"보관함 항목","item":"one","mode":"ask","scope":"general"}],"tools":[{"id":"link","name":"예시 도구","scopes":[{"id":"general"}]}],"revision":"fixture"}""",
                 "/v1/settings/general/runner/execution" => """{"slots":6,"occupied":3,"waiting":2,"oldest_seconds":122}""",
                 "/v1/settings/general/storage" => """{"chat":42,"sessions":[],"workspace":24}""",
-                "/v1/settings/memory/documents" => """{"paths":["AGENTS.md","IDENTITY.md","SOUL.md","USER.md","preferences/user.md","instructions/doc.md","knowledge/history.md","meetings/empty/"]}""",
+                "/v1/settings/memory/search-folders" => """{"search_folders":[{"path":"meetings/","enabled":false},{"path":"meetings/empty/","enabled":true,"inherited":true}]}""",
+                "/v1/settings/memory/documents" => """{"search_folders":[{"path":"meetings/","enabled":true},{"path":"meetings/empty/","enabled":true}],"paths":["AGENTS.md","IDENTITY.md","SOUL.md","USER.md","preferences/user.md","instructions/doc.md","knowledge/history.md","meetings/empty/"]}""",
                 "/v1/settings/lab" => """{"shared_ai_include_context":true}""",
                 "/v1/improvements" => """{"items":[{"id":1,"title":"예시 제목","content":"예시 의견","created_at":1800000000}]}""",
                 "/v1/friends" => """{"me":{"display_name":"테스트"},"incoming":[],"outgoing":[],"friends":[{"friend_name":"연습 친구","friendship_id":"example","is_master":true,"shared_session_id":"peer"}]}""",
@@ -739,6 +740,21 @@ public class WindowsViewTests
                 if (menu=="대화 세션")
                 {
                     Assert.Contains(Find<Expander>(settings), item=>Equals(item.Header,"meetings/empty (0)"));
+                    var search = Find<Expander>(settings).Single(item=>Equals(item.Header,"장기기억 검색 폴더"));
+                    search.IsExpanded = true;
+                    Flush();
+                    var parent = Find<CheckBox>(search).Single(item=>Equals(item.Content,"meetings/"));
+                    Assert.True(parent.IsChecked);
+                    parent.IsChecked = false;
+                    parent.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Flush();
+                    var child = Find<CheckBox>(search).Single(item=>Equals(item.Content,"meetings/empty/"));
+                    Assert.False(child.IsChecked);
+                    Assert.False(child.IsEnabled);
+                    search.BringIntoView(); Flush();
+                    Snapshot(surface, "memory-search-folders");
+                    search.IsExpanded = false;
+                    Flush();
                     Assert.DoesNotContain(Find<Expander>(settings), item=>item.Header?.ToString()?.Contains("루트")==true);
                     foreach (var doc in new[]{"AGENTS.md","IDENTITY.md","SOUL.md","USER.md"})
                         Assert.True(RailEntry(doc).IsVisible);

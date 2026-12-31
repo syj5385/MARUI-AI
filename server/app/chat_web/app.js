@@ -7573,6 +7573,39 @@ async function saveWorkspaceDocument(path, content, expected_revision) {
   throw new Error("문서 저장 결과를 확인할 수 없습니다.");
 }
 
+function drawSearchFolders(rows) {
+  const host = el("memory-search-folders");
+  el("memory-search").hidden = !rows?.length;
+  host.replaceChildren();
+  for (const row of rows || []) {
+    const label = node("label", "", row.path);
+    const toggle = node("input", "toggle-switch");
+    toggle.type = "checkbox";
+    toggle.checked = row.enabled && !row.inherited;
+    toggle.disabled = row.inherited;
+    toggle.addEventListener("change", async () => {
+      const enabled = toggle.checked;
+      const controls = [...host.querySelectorAll("input")];
+      const locked = controls.map(input => input.disabled);
+      controls.forEach(input => input.disabled = true);
+      try {
+        const result = await api("/v1/settings/memory/search-folders", "PUT", {path:row.path, enabled});
+        if (!host.contains(toggle)) return;
+        drawSearchFolders(result.search_folders);
+        el("memory-search-folders").querySelectorAll("input")[result.search_folders.findIndex(f=>f.path===row.path)]?.focus({preventScroll:true});
+        notice("general-memory-status");
+      } catch (error) {
+        if (!host.contains(toggle)) return;
+        toggle.checked = row.enabled;
+        controls.forEach((input,i) => input.disabled = locked[i]);
+        notice("general-memory-status", describe(error), true);
+      }
+    });
+    label.append(toggle);
+    host.append(label);
+  }
+}
+
 async function loadWorkspaceTree() {
   const kind = "general";
   const status = kind + "-memory-status";
@@ -7610,6 +7643,7 @@ async function loadWorkspaceTree() {
     help.dataset.settingHelp = "목록에서 문서를 선택해 내용을 보고 편집할 수 있습니다.";
   }
   tree.replaceChildren();
+  drawSearchFolders([]);
   notice(status, "문서 목록을 불러오는 중…");
   try {
     const info = await api(base + "/documents");
@@ -7619,6 +7653,7 @@ async function loadWorkspaceTree() {
       const help = el("general-memory-heading").querySelector("[data-setting-help]");
       help.dataset.settingHelp = info.memory_layout === "knowledge" ? help.dataset.topicHelp : help.dataset.originalHelp;
     }
+    drawSearchFolders(info.search_folders);
     renderMemoryTree(tree, paths, null, (filePath, button) => void select(filePath, button));
     notice(status);
   } catch (error) {

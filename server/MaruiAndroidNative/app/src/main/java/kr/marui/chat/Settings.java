@@ -575,6 +575,32 @@ final class Settings {
         }
     }
 
+    private void drawSearchFolders(Page p, LinearLayout list, String root, JSONObject data) {
+        list.removeAllViews();
+        for (JSONObject folder : rows(data, "search_folders")) {
+            String path = str(folder, "path");
+            boolean inherited = folder.optBoolean("inherited");
+            Switch toggle = p.cardSwitch(list, path, folder.optBoolean("enabled") && !inherited, null);
+            toggle.setEnabled(!inherited);
+            toggle.setOnClickListener(v -> {
+                boolean enabled = toggle.isChecked();
+                for (int i = 0; i < list.getChildCount(); ++i) {
+                    Switch control = list.getChildAt(i).findViewById(R.id.choice);
+                    if (control != null) control.setEnabled(false);
+                }
+                a.run(() -> api.put(root + "/search-folders", obj("path", path, "enabled", enabled)),
+                        saved -> {
+                            if (p.open()) drawSearchFolders(p, list, root, saved);
+                        },
+                        error -> {
+                            if (!p.open()) return;
+                            drawSearchFolders(p, list, root, data);
+                            a.notice(a.error(error));
+                        });
+            });
+        }
+    }
+
     void documents(String root) {
         Page p = new Page(a, "개인화 Rule");
         p.load(
@@ -610,6 +636,22 @@ final class Settings {
                         t.paint(noteCard);
                         noteTitle.setTextColor(t.secondarySoftReadable);
                         noteTitle.setTypeface(t.face, android.graphics.Typeface.BOLD);
+                    }
+                    if (!rows(data, "search_folders").isEmpty()) {
+                        LinearLayout group = p.cardList();
+                        LinearLayout list = new LinearLayout(a);
+                        list.setOrientation(LinearLayout.VERTICAL);
+                        list.setVisibility(View.GONE);
+                        View header = p.cardRow(group, "장기기억 검색 폴더",
+                                "끄면 하위 폴더도 검색에서 제외됩니다. 문서 열기와 편집은 그대로 가능합니다.",
+                                "", false, () -> {});
+                        header.setOnClickListener(v -> {
+                            boolean expand = list.getVisibility() == View.GONE;
+                            list.setVisibility(expand ? View.VISIBLE : View.GONE);
+                            header.findViewById(R.id.chevron).setRotation(expand ? 90f : 0f);
+                        });
+                        group.addView(list);
+                        drawSearchFolders(p, list, root, data);
                     }
                     JSONArray paths = arr(data, "paths");
                     if (paths.length() == 0) {

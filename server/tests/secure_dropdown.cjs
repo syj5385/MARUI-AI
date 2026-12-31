@@ -11,6 +11,13 @@ async function verify(browser, width) {
   const session = { session_id: "demo", name: "예제", chat_style: "intent", backend: "codex" };
   await page.route("**/*", route => {
     const url = new URL(route.request().url()).pathname;
+    if (url === "/v1/settings/memory/search-folders") {
+      const {path, enabled} = route.request().postDataJSON();
+      assert.equal(path, "meetings/");
+      return route.fulfill({json:{search_folders:[
+        {path, enabled}, {path:"meetings/2026/",enabled:true,inherited:!enabled}
+      ]}});
+    }
     if (url === "/v1/sessions/demo/pin") {
       assert.equal(route.request().method(), "POST");
       const value = route.request().postDataJSON().pinned;
@@ -45,6 +52,21 @@ async function verify(browser, width) {
   assert.ok(await memory.getByText("빈 폴더").isVisible());
   assert.ok(await memory.getByText("notes.md").isVisible());
   await memory.evaluate(t => t.remove());
+  await page.evaluate(() => {
+    const panel = el("memory-search");
+    el("signin").append(panel);
+    drawSearchFolders([{path:"meetings/",enabled:true},{path:"meetings/2026/",enabled:true}]);
+    panel.open = true;
+  });
+  const parentFolder = page.locator("#memory-search input").first();
+  const childFolder = page.locator("#memory-search input").last();
+  assert.ok(await parentFolder.isChecked());
+  await parentFolder.evaluate(b=>b.click());
+  await page.waitForFunction(()=>document.querySelectorAll("#memory-search input:disabled").length===1);
+  assert.ok(!await childFolder.isChecked());
+  await parentFolder.evaluate(b=>b.click());
+  await page.waitForFunction(()=>document.querySelectorAll("#memory-search input:checked:not(:disabled)").length===2);
+  await page.locator("#memory-search").evaluate(panel=>panel.hidden=true);
   await page.evaluate(() => {
     el("signin").hidden = true;
     el("app").hidden = false;

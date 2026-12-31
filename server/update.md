@@ -4,6 +4,12 @@
 
 ## 2026-12-31 (KST)
 
+### Long-term memory search folders
+
+- Include custom Markdown folders in model selection and outline reads by default. Preserve daily journal and core document behavior. Respect per-key exclusions in candidate ranking, cached selections, model list and search. Direct access and tool grants remain independent.
+- Add 장기기억 검색 폴더 under 개인화 Rule on web, Android and Windows. An excluded parent masks existing and future subfolders while preserving each child's setting. Updated SYSTEM.md, the Markdown contract and guides without rewriting personal documents.
+- Tested nested exclusions, re-enabling, new and legacy key isolation, large catalogs, stale selections and direct access using synthetic data. No live model or production key was used.
+
 ### Folder grants and memory deletion
 
 - Allow recursive per-operation grants such as `meetings/` for private library tools. Create files with initial content and missing parents. Support empty folders through mkdir in general chat and the SDK. Show empty folders in the document tree. Existing exact grants stay exact.

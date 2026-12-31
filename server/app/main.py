@@ -43,7 +43,7 @@ from .keys import can_approve_general_tools, copy_token, issue, revoke
 from .memory_core import MemoryError as ServiceMemoryError
 from .service import Gateway, MAX_QUEUE, MAX_TURNS, RETENTION
 from . import library_ui, execution_approval, tool_access, tool_diagnostics, tool_optimization, tool_testing, chat_plan, scheduled_tools, schedules, task_progress, tool_library, tool_history, tool_policy, tool_runtime, tool_files, skill_files as packages
-from . import document_ops, model_settings
+from . import document_ops, model_settings, memory_search
 from .skill_runtime import has_web_tools, script_tools as validate_scripts
 from .sheets_mcp_client import SheetsMcpError
 from .store import Store, TERMINAL, digest, encoded, uid, utc
@@ -273,6 +273,11 @@ class RunnerChannelEdit(Strict):
 class ChatSettingsEdit(Strict):
     expected_revision: Revision
     default_instructions: KeyInstructions | None
+
+
+class MemorySearchEdit(Strict):
+    path: str = Field(min_length=2)
+    enabled: bool = Field(strict=True)
 
 
 class MemoryLanguageEdit(Strict):
@@ -2283,6 +2288,20 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                 return {"topics": [{"name": name} for name in db.general_context.topic_names(who["owner_id"])]}
             return {"topics": db.general_context.read_topics(who["owner_id"])}
 
+    @app.put(CHAT_MEMORY_PATH + "/search-folders")
+    async def edit_search_folder(body: MemorySearchEdit, who=Owner):
+        async with db.lock:
+            context, owner = db.general_context, who["owner_id"]
+            root = context.scope(owner)
+            try:
+                from .document_files import empty_folders
+                paths = [*context.documents(owner), *empty_folders(root)]
+                if context.uses_knowledge(owner):
+                    paths.append("knowledge/")
+                return {"search_folders": memory_search.settings(root, paths, change=body)}
+            except ServiceMemoryError as exc:
+                raise ApiError(exc.code, exc.status) from None
+
     @app.get(CHAT_MEMORY_PATH + "/documents")
     async def general_documents(who=Owner):
         async with db.lock:
@@ -2298,8 +2317,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     paths.append(folder + "/")
                     paths.extend(n for n in names if n.startswith(folder + "/"))
                 paths.extend(folder for folder in empty if folder not in paths)
-                return {"paths": paths, "memory_layout": "knowledge"}
-            return {"paths": [*(n for n in names if "/" not in n), "memory/", *(n for n in names if "/" in n), *empty]}
+            else:
+                paths = [*(n for n in names if "/" not in n), "memory/", *(n for n in names if "/" in n), *empty]
+            result = {"paths": paths, "search_folders": memory_search.settings(context.scope(owner), paths)}
+            if context.uses_knowledge(owner):
+                result["memory_layout"] = "knowledge"
+            return result
 
     @app.get(CHAT_MEMORY_PATH + "/documents/{name:path}")
     async def general_document(name: str, who=Owner):

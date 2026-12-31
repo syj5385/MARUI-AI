@@ -37,9 +37,20 @@ public class KnowledgeTest {
             String base = "/v1/settings/memory";
             a.api = new Fake() {
                 @Override JSONObject request(String path, String method, Object body, String key) {
+                    if (path.equals(base+"/search-folders")) {
+                        assertEquals("PUT", method);
+                        assertEquals("meetings/", str((JSONObject)body,"path"));
+                        assertFalse(((JSONObject)body).optBoolean("enabled", true));
+                        return obj("search_folders", new JSONArray()
+                                .put(obj("path","meetings/","enabled",false))
+                                .put(obj("path","meetings/2026/","enabled",true,"inherited",true)));
+                    }
                     assertEquals("GET", method);
                     if (path.equals(base+"/documents")) {
                         JSONObject data = obj("paths", new JSONArray().put(file).put("memory/").put("meetings/empty/"));
+                        set(data,"search_folders",new JSONArray()
+                                .put(obj("path","meetings/","enabled",true))
+                                .put(obj("path","meetings/2026/","enabled",true)));
                         if (modern) set(data,"memory_layout","knowledge");
                         return data;
                     }
@@ -52,6 +63,19 @@ public class KnowledgeTest {
             String label = modern ? "travel.md" : file;
             await(() -> find(root, label) != null);
             assertNotNull(find(root, "meetings/empty/"));
+            View expand = find(root, "장기기억 검색 폴더");
+            while (!expand.isClickable()) expand = (View)expand.getParent();
+            expand.performClick();
+            View row = (View)find(root,"meetings/").getParent();
+            while (!row.isClickable()) row = (View)row.getParent();
+            row.performClick();
+            await(() -> {
+                View parent = (View)find(root,"meetings/").getParent();
+                while (parent.findViewById(R.id.choice)==null) parent=(View)parent.getParent();
+                android.widget.Switch toggle=parent.findViewById(R.id.choice);
+                return toggle.isEnabled() && !toggle.isChecked();
+            });
+            expand.performClick();
             String message = Shadows.shadowOf(root).innerText();
             assertEquals(modern,message.contains("날짜별 일지"));
             assertEquals(modern,message.contains("description"));

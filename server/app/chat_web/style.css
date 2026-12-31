@@ -267,6 +267,10 @@ dialog.decision-dialog .decision-actions { padding-top: .45rem; padding-bottom: 
 .memory-tree, .memory-tree ul { list-style: none; margin: 0; padding: 0; }
 .memory-tree ul { padding-left: .95rem; margin-top: .12rem; border-left: 1px solid var(--line); margin-left: .45rem; }
 .memory-tree li { margin: .1rem 0; }
+#memory-search { margin: .65rem 0; }
+#memory-search summary { cursor:pointer; font-weight:600; padding:.65rem 0; }
+#memory-search-folders label { display:flex; align-items:center; justify-content:space-between; gap:1rem; min-height:44px; overflow-wrap:anywhere; }
+#memory-search-folders input { flex:none; margin:0; }
 .memory-tree-folder { display: flex; align-items: center; gap: .35rem; padding: .25rem .3rem; color: var(--muted); font-size: .86rem; font-weight: 600; }
 .memory-tree-item { display: flex; align-items: center; gap: .4rem; width: 100%; padding: .34rem .45rem; border: 0; border-radius: .45rem; background: transparent; color: var(--ink); font: inherit; font-size: .9rem; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 @media (hover: hover) and (pointer: fine) { .memory-tree-item:hover { background: var(--hover); } }

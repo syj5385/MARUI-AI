@@ -174,7 +174,7 @@ Scroll down in 메신저형 or 타임라인형 to slide the top bar out of view.
 
 Select **+** in **설정 → 지원 및 피드백 → 개선 요구사항** and enter a title (up to 50 characters) and content (up to 1,000). All signed-in Gateway users can edit or delete each entry. The list shows titles. Select the pencil to view the full text. Avoid personal data and credentials.
 
-**개인화 Rule** under 대화 세션 opens personal instructions and memory files.
+**개인화 Rule** under 대화 세션 opens personal instructions and memory files. Expand 장기기억 검색 폴더 to exclude folders and their descendants from automatic search across devices. Direct file access remains available.
 
 ## 대화 중 승인 카드 · 0.8.7
 

@@ -1127,6 +1127,8 @@ Android 네이티브 앱의 설정에서 앱 알림, SMS와 MMS 텍스트 수집
 
 Open /keys → 도구 연결 관리, expand a trusted tool, enter an exact path such as `knowledge/운동기록.md` or a recursive folder such as `meetings/`, select operations and press the check icon. Grants bind the key and tool version. Recheck them after code changes. Grant append alone for an existing log. Reading exposes the file to the tool, including tools capable of network access. No grants are installed by default.
 
-For new minutes, grant create on `meetings/` once. The tool can save content directly to new files such as `meetings/2026/12/31.md` without registering each one. Grant mkdir to create empty folders. Delete requires a separate grant and a current revision from read or list. A custom folder supports direct document search but does not join the automatic knowledge index.
+For new minutes, grant create on `meetings/` once. The tool can save content directly to new files such as `meetings/2026/12/31.md` without registering each one. Grant mkdir to create empty folders. Delete requires a separate grant and a current revision from read or list. Custom folders join long-term memory search by default.
+
+In 설정 → 대화 세션 → 개인화 Rule → 장기기억 검색 폴더, turn off a folder to exclude it and future descendants from automatic recall and model discovery. Turning it back on preserves prior choices for its subfolders. Each key shares this setting across web, Android and Windows. Direct document opening and editing still work. This preference does not erase chat history or revoke SDK permissions.
 
 See [Knowledge SDK](docs/GUIDEBOOK/gatewaySDK.md) for card submission, version checks and retry behavior.
