@@ -1,5 +1,7 @@
 # 마루이 · Windows 네이티브 채팅 (`MaruiWindowsNative`)
 
+Windows 앱에서는 카드 입력칸을 한 번 클릭한 뒤 바로 입력할 수 있습니다. ‘펼치기’로 연 창을 닫으면 입력한 값이 채팅 안의 같은 카드에 남습니다. 카드를 펼쳐 둔 상태에서도 원래 채팅 창을 사용할 수 있습니다.
+
 Chat opens with the latest 30 turns. Scroll up near the top to load the previous 30 without losing your reading position. Timeline chat loads 30 topics by last activity, keeping each original question and its follow-ups together. A long topic can contain more than 30 turns. This affects display only. Model context, stored history and memory rules stay unchanged.
 
 Use + on the left of a timeline reply to attach photos or files. Each thread keeps its own draft, separate from new topics. Select a pending file’s remove control to detach it. Incoming AI replies keep the current editor active.

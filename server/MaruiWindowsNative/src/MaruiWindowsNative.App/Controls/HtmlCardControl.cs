@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using MaruiWindowsNative.App.Platform;
 using MaruiWindowsNative.Core.Assets;
@@ -162,10 +163,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
                 Height = 260
             };
             webView.IsVisibleChanged += (_, _) => { if (!webView.IsVisible) SetEditing(false); };
-            webView.PreviewMouseLeftButtonDown += (_, _) =>
-            {
-                if (!webView.IsKeyboardFocusWithin) webView.Focus();
-            };
+            KeepBrowserClick(webView);
             _webView = webView;
             _webHost.Children.Insert(0, webView);
 
@@ -194,6 +192,18 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
             _statusText.Text = $"카드를 표시할 수 없습니다. ({ex.Message})";
             _retryBtn.Visibility = Visibility.Visible;
         }
+    }
+
+    internal static void KeepBrowserClick(UIElement browser)
+    {
+        // WebView2CompositionControl.OnMouseDown focuses its native controller and
+        // forwards the click, but leaves the routed event unhandled. An ancestor
+        // ScrollViewer then calls Focus() on itself (WebView2Feedback #5098).
+        // Handle only the bubble, after WebView2 has seen the real mouse input.
+        browser.MouseDown += (_, e) =>
+        {
+            if (e.ChangedButton == MouseButton.Left) e.Handled = true;
+        };
     }
 
     private void ConfigureSandbox(CoreWebView2 core, WebView2CompositionControl control)
@@ -279,7 +289,7 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
                 _revision = Long(state, "revision");
                 result = Obj("value", Child(state, "state"));
             }
-            else if (_disposed || !IsVisible || msg["payload"] is not JsonObject)
+            else if (_disposed || !IsVisible || _webView?.IsVisible != true || msg["payload"] is not JsonObject)
                 result = Obj("error", "cancelled");
             else if (method == "save")
             {
@@ -301,13 +311,16 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
                     !value.TryGetValue<string>(out var text) || text.Length > 4096))
                     throw new InvalidOperationException("invalid_preview_action");
                 var summary = Str(action, "label") + "\n" + string.Join("\n", fields.Select(f => Str(f, "label") + " · " + Str(inputs, Str(f, "id"))));
-                if (_disposed || !IsVisible || MaruiDialog.Show(summary, "시각화 카드 실행 확인", MessageBoxButton.YesNo) != MessageBoxResult.Yes || _disposed)
+                var owner = _expanded ?? Window.GetWindow(this);
+                if (_disposed || !IsVisible ||
+                    MaruiDialog.Show(owner, summary, "시각화 카드 실행 확인", MessageBoxButton.YesNo) != MessageBoxResult.Yes ||
+                    _disposed || !IsVisible || _webView?.IsVisible != true || owner != (_expanded ?? Window.GetWindow(this)))
                     result = Obj("error", "cancelled");
                 else
                 {
                     var key = id + "\n" + inputs.ToJsonString();
                     if (!_attempts.TryGetValue(key, out var requestId)) _attempts[key] = requestId = Guid.NewGuid().ToString("D");
-                    var response = await MaruiDialog.InvokeAsync(Window.GetWindow(this), _gateway, _artifactPath + "/actions/" + id, Obj("inputs", inputs, "request_id", requestId));
+                    var response = await MaruiDialog.InvokeAsync(owner, _gateway, _artifactPath + "/actions/" + id, Obj("inputs", inputs, "request_id", requestId));
                     _attempts.Remove(key);
                     result = Obj("value", response);
                 }
@@ -353,22 +366,29 @@ public sealed class HtmlCardControl : StackPanel, IDisposable
         _webHost.Children.Remove(view);
         view.Height = double.NaN;
         win.Content = view;
-        try
+        void Restore()
         {
-            core.PostWebMessageAsJson(Obj("type", "marui-fit", "scale", 1, "inline", false).ToJsonString());
-            win.ShowDialog();
-        }
-        finally
-        {
+            if (_expanded != win) return;
             SetEditing(false);
             win.Content = null;
             _expanded = null;
-            if (!_disposed)
-            {
-                view.Height = height;
-                _webHost.Children.Add(view);
-                core.PostWebMessageAsJson(Obj("type", "marui-fit", "scale", .5, "inline", true).ToJsonString());
-            }
+            if (_disposed) return;
+            view.Height = height;
+            _webHost.Children.Add(view);
+            core.PostWebMessageAsJson(Obj("type", "marui-fit", "scale", .5, "inline", true).ToJsonString());
+        }
+        win.Closed += (_, _) => Restore();
+        try
+        {
+            core.PostWebMessageAsJson(Obj("type", "marui-fit", "scale", 1, "inline", false).ToJsonString());
+            // The existing native controller was created under the chat HWND.
+            // Keep that window enabled while the same browser is in the owned window.
+            win.Show();
+        }
+        catch
+        {
+            Restore();
+            throw;
         }
     }
 

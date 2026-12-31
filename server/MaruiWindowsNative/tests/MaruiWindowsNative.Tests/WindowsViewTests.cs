@@ -1245,6 +1245,7 @@ public class WindowsViewTests
             ClickChip(Find<Button>(list).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="결과.pdf (2번째 파일) 다운로드"));
             Assert.Equal("/second",chosenDownload);
             surface.Children.Clear();
+            CheckCardInputFocus(surface, Flush);
             using(var card = new HtmlCardControl(gateway,theme,Obj("name","확인용"),sampleFiles))
             {
                 surface.Children.Add(card);
@@ -1387,6 +1388,52 @@ public class WindowsViewTests
         Assert.False(ChatPaneControl.ShouldSubmit(editor, Input.Key.Enter, Input.ModifierKeys.Control, false));
         Assert.False(ChatPaneControl.ShouldSubmit(editor, Input.Key.Enter, Input.ModifierKeys.None, true));
         editor.Text = original;
+    }
+
+    private sealed class ChatScrollProbe : ScrollViewer
+    {
+        public int LeftDowns { get; private set; }
+        protected override void OnMouseLeftButtonDown(Input.MouseButtonEventArgs e)
+        {
+            LeftDowns++;
+            base.OnMouseLeftButtonDown(e);
+        }
+    }
+
+    private static void CheckCardInputFocus(Grid surface, Action flush)
+    {
+        // Model the composition control forwarding the click without consuming it.
+        var browser = new Border { Focusable = true, Background = Brushes.White };
+        var scroll = new ChatScrollProbe { Content = browser, Focusable = true };
+        surface.Children.Add(scroll);
+        flush();
+        int clicks = 0, rightClicks = 0, wheels = 0;
+        browser.MouseDown += (_, e) =>
+        {
+            if (e.ChangedButton != Input.MouseButton.Left) return;
+            clicks++;
+            browser.Focus();
+        };
+        scroll.MouseDown += (_, e) => { if (e.ChangedButton == Input.MouseButton.Right) rightClicks++; };
+        scroll.PreviewMouseWheel += (_, _) => wheels++;
+        void Press(Input.MouseButton button) =>
+            browser.RaiseEvent(new Input.MouseButtonEventArgs(Input.Mouse.PrimaryDevice, Environment.TickCount, button)
+                { RoutedEvent = Input.Mouse.MouseDownEvent });
+
+        Press(Input.MouseButton.Left);
+        Assert.Equal(1, scroll.LeftDowns);
+        HtmlCardControl.KeepBrowserClick(browser);
+        Press(Input.MouseButton.Left);
+        flush();
+        Assert.Equal(2, clicks);
+        Assert.Equal(1, scroll.LeftDowns);
+        Assert.True(browser.IsKeyboardFocusWithin);
+        Press(Input.MouseButton.Right);
+        browser.RaiseEvent(new Input.MouseWheelEventArgs(Input.Mouse.PrimaryDevice, Environment.TickCount, -120)
+            { RoutedEvent = Input.Mouse.PreviewMouseWheelEvent });
+        Assert.Equal(1, rightClicks);
+        Assert.Equal(1, wheels);
+        surface.Children.Clear();
     }
 
     private static void CheckTrayMenu(TestApp app, Action flush)

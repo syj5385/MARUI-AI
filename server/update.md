@@ -4,6 +4,11 @@
 
 ## 2026-12-31 (KST)
 
+### Windows 시각화 카드 입력 포커스
+
+- WebView2가 처리한 왼쪽 클릭으로 상위 스크롤 영역이 포커스를 가져가지 않도록 했습니다. 펼친 창은 원래 채팅 창을 비활성화하지 않고 기존 카드 문서를 사용합니다.
+- WPF 클릭 전달 회귀 테스트를 추가했습니다. Chromium 예제 카드에서 기본 크기와 펼친 크기의 한글 입력과 날짜 선택을 확인했습니다. 사용자 카드와 Windows 실기기 입력은 확인하지 못했습니다. Gateway와 모델 도구 사용 규칙은 그대로입니다.
+
 ### Load older messages on demand
 
 - Web, Android native and Windows native fetch the latest 30 turns or 30 complete topics in one history request. The next page is bound to the reader, session, display mode and initial upper ordinal. Running turns still arrive through session state. Older clients can continue using offsets.
