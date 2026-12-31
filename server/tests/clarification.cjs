@@ -25,6 +25,12 @@ try{for(const width of [390,1280])for(const style of ['original','intent']){
  await loadHistory();intentTimeline.enter();updateControls()
  },style)
  await p.waitForTimeout(350)
+ const approval=await p.evaluate(()=>{
+   const card=approvalCard('/turn',{id:'edit',title:'스킬 수정',single_use:true,skill_edit:true,
+      sdk_expansion:true,details:'추가 SDK · gateway.network'})
+   return card.querySelector('.approval-primary').textContent
+ })
+ assert.equal(approval,'수정 및 이후 실행 허용')
  const form=p.locator('.clarification')
  await form.getByText('내일').click()
  assert.equal(await form.locator('input:checked').count(),1)

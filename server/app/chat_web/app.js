@@ -4515,8 +4515,9 @@ function approvalCard(path, approval) {
   const skillChecks=[];
   if(approval.skill_edit){
     card.setAttribute("aria-label","스킬 수정 승인");
+    const accept = approval.sdk_expansion ? "수정 및 이후 실행 허용" : "이 세션에서 수정 허용";
     choices.splice(0,2,["deny","거절"],approval.skill_choices?
-      ["skill_choices","이 세션에서 선택한 스킬 수정 허용"]:["allow","이 세션에서 수정 허용"]);
+      ["skill_choices",approval.sdk_expansion ? "선택한 스킬 수정 및 이후 실행 허용" : "이 세션에서 선택한 스킬 수정 허용"]:["allow",accept]);
     for(const item of approval.skill_choices||[]){
       const check=optionCheck(card,item.name,false);
       skillChecks.push([item.id,check]);

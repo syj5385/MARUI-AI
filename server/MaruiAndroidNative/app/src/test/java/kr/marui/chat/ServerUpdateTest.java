@@ -261,6 +261,17 @@ public class ServerUpdateTest {
     }
 
     @Test
+    public void sdkExpansionCombinesEditAndExecution() throws Exception {
+        JSONObject review = obj("id", "edit", "skill_edit", true, "sdk_expansion", true,
+                "single_use", true, "title", "스킬 수정", "details", "추가 SDK · gateway.network");
+        chat.transcript.reviews.mount(host, "/turn", review, false);
+        assertNull(find(host, "이 세션에서 수정 허용"));
+        find(host, "수정 및 이후 실행 허용").performClick();
+        await(() -> writes.size() == 1);
+        assertEquals("allow", str(writes.get(0), "decision"));
+    }
+
+    @Test
     public void activeReviewContinuesOnce() throws Exception {
         chat.transcript.approvals(
                 host,

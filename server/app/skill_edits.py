@@ -4,7 +4,7 @@ import copy
 import json
 from dataclasses import dataclass
 
-from . import (document_context, skill_review, skill_format, session_skills, session_tools, skill_storage, skill_files, skill_history, tool_capabilities, tool_history,
+from . import (execution_approval, document_context, skill_review, skill_format, session_skills, session_tools, skill_storage, skill_files, skill_history, tool_capabilities, tool_history,
                tool_management, tool_packages, tool_policy, tool_testing, tool_assertions)
 from .backend import BackendError
 from .skill_runtime import script_tools
@@ -206,6 +206,10 @@ class Edit:
         return self.before["id"]
 
     @property
+    def expanded(self):
+        return [tid for tid, info in self.scope["tools"].items() if info["added"]]
+
+    @property
     def request(self):
         return fingerprint(self.args)
 
@@ -236,6 +240,14 @@ async def guard(flow,edit):
     old,new=scripts(owner,current),scripts(owner,edit.after)
     for tid in old.keys()|new.keys():
         require(tool_policy.rule(cfg,tid)==tool_policy.rule(edit.config,tid),"tool_binding_changed")
+        if tid in edit.expanded:
+            info = edit.scope["tools"][tid]
+            require(sorted(new[tid].entry.get("operations", [])) == info["operations"], "tool_binding_changed")
+            spec = execution_approval.descriptor(tid, new[tid].version, new[tid].name, info["operations"], not edit.local)
+            preference = await execution_approval.state(db, owner, spec, "ask")
+            # Snapshot before prompting. A later settings change must win over this decision.
+            revision = preference["revision"]
+            require(info.setdefault("revision", revision) == revision, "approval_changed")
         if tid not in old and not edit.local:
             require(tid not in cfg["rules"] or ch in tool_policy.rule(cfg,tid)["links"],"tool_binding_changed")
         if tid in old and not edit.local:
@@ -336,7 +348,9 @@ async def prepare(flow,args):
         ops=entry.get("operations",[])
         require(set(ops)<=tool_capabilities.GENERAL and not tool_capabilities.missing(ops),"skill_operation_denied")
         tool_capabilities.network_mode(ops)
-        impact[tid]={"name":new[tid].name,"operations":sorted(ops),
+        previous = old[tid].entry.get("operations", []) if tid in old else []
+        added = sorted(set(ops) - set(previous))
+        impact[tid]={"name":new[tid].name,"operations":sorted(ops),"added":added,
                      "account_changed":any(entry.get(k)!=(old[tid].entry.get(k) if tid in old else None)
                                            for k in ("secret_fields","target_field"))}
     scope=dict(purpose=purpose,tools=impact,channels=[ch] if local else channels(cfg,old),
@@ -360,6 +374,8 @@ def summary(edit):
     for tool in scope["tools"].values():
         lines.append(tool["name"]+" · "+(", ".join(tool["operations"]) or "SDK 없음")
                      +(" · 계정 입력 변경" if tool["account_changed"] else ""))
+        if tool["added"]:
+            lines.append("추가 SDK · " + ", ".join(tool["added"]))
     if scope["removed"]:
         lines.append("삭제할 실행 기능 · "+", ".join(scope["removed"]))
     elif not scope["tools"]:
@@ -377,17 +393,24 @@ async def authorize(flow,edits):
         for edit in edits:
             if await db.one("SELECT 1 FROM skill_denials WHERE root=? AND skill_id=?",(edit.root,edit.sid)):
                 continue
-            if not await needs_approval(flow,edit.sid,edit.origin):
+            if not edit.expanded and not await needs_approval(flow,edit.sid,edit.origin):
                 allowed.add(edit.sid)
             else:
                 pending.append(edit)
     if not pending:
         return allowed
     many=len(pending)>1
-    request={"single_use":True,"skill_edit":True,
+    expanded = any(edit.expanded for edit in pending)
+    details = "\n\n".join(map(summary, pending))
+    if expanded:
+        details += ("\n\n추가 SDK가 표시된 도구는 검증과 저장이 끝나면 이 키에서 이후 실행이 자동 허용됩니다. "
+                    "지금 실행하지는 않습니다. SDK를 더 추가할 때는 다시 확인합니다.")
+    if any(edit.origin in PROTECTED for edit in pending):
+        details += "\n이 세션에서 선택한 설치·기본 스킬의 파일 수정과 복원을 허용합니다."
+    details += "\n패키지 설치·계정 확인은 별도이며 비활성 도구는 계속 중지됩니다."
+    request={"single_use":True,"skill_edit":True,"sdk_expansion":expanded,
              "title":"수정할 스킬을 선택하세요" if many else "‘"+pending[0].before["name"]+"’ 스킬을 수정해도 될까요?",
-             "details":("\n\n".join(map(summary,pending))+"\n\n이 세션이 끝날 때까지 선택한 스킬의 모든 구성 파일과 실행 기능을 수정·확장·복원할 수 있습니다. "
-                        "저장 결과와 동일 ID의 기존 실행 자동 승인은 유지됩니다. 설치와 계정 확인은 별도입니다.")}
+             "details":details}
     if many:
         request["skill_choices"]=[{"id":e.sid,"name":e.before["name"]} for e in pending]
     choice=await flow.gateway.approvals.request(flow.turn,flow.signal,request,scope="general_other")
@@ -398,8 +421,9 @@ async def authorize(flow,edits):
             if yes:
                 # Never turn a stale approval into a grant for a replaced package.
                 await guard(flow,edit)
-                await db.run("INSERT OR REPLACE INTO skill_session_grants VALUES(?,?,?)",
-                             (flow.turn["session_id"],edit.sid,edit.origin))
+                if edit.origin in PROTECTED:
+                    await db.run("INSERT OR REPLACE INTO skill_session_grants VALUES(?,?,?)",
+                                 (flow.turn["session_id"],edit.sid,edit.origin))
                 allowed.add(edit.sid)
             else:
                 await db.run("INSERT OR IGNORE INTO skill_denials VALUES(?,?)",(edit.root,edit.sid))
@@ -481,6 +505,16 @@ async def commit(flow,edit):
         if recoveries:
             result["recoveries"]=recoveries
         result["disabled_tools"]=await disabled_entries(db,owner,flow.turn["session_id"],edit.config,edit.channel,edit.after,edit.local)
+        if edit.expanded:
+            result["execution_approved"] = []
+            for tid in edit.expanded:
+                item = items[tid]
+                if item.name in result["disabled_tools"]:
+                    continue
+                spec = execution_approval.descriptor(tid, item.version, item.name, item.entry["operations"], not edit.local)
+                state = await execution_approval.state(db, owner, spec, "ask")
+                await execution_approval.remember(db, owner, spec, state)
+                result["execution_approved"].append(tid)
         if args.get("tool_id"):
             tid=args["tool_id"]
             result.update(tool_id=tid,version=items[tid].version,next="disabled" if items[tid].name in result["disabled_tools"] else "review_vault" if vault else "run",linked_channels=[] if edit.local else tool_policy.rule(edit.config,tid)["links"])

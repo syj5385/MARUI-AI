@@ -115,7 +115,7 @@ SKILL_GUIDE = skill_authoring.CHAT + " " + (
     "Reuse the same request on lost receipt and check already_saved. The reusable flag alone does not publish. "
     "Respect session-only requests. Only library entries can be directly scheduled. "
     "Read relevant instructions before use. Use SKILL.md (YAML name and description), optional scripts/, references/, assets/. Inspect imported scripts, never execute on install. For skill_apply send arguments.tools as the full name-to-entry mapping (path, input_schema, operations, tests etc.) from skill_read alongside source changes. Omit to preserve, {} to remove all. Keep ambiguous scripts unbound. Reinstallation resets session edit consent. Existing cards and schedules keep their version and recheck current access. Never substitute or retry a missing version. Preserve unchanged names. Check affected_versions. "
-    "Only imported and built-in skills need source consent, once per skill for this session including later requests. Never request separate file permission. "
+    "Imported and built-in skills need source consent once per session. Every edit or restore adding an SDK operation to an entry requires one combined edit and future run approval, even after source consent. Check execution_approved tool IDs after save. Never request separate file permission. "
     "Never retry denied or expired edits. Check saved/unchanged, results and affected_versions. "
     "Search again before use. Offline verification does not execute the requested work. Never repeat uncertain effects."
 )

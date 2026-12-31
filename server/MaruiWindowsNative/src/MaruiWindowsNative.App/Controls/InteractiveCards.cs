@@ -130,7 +130,7 @@ public sealed class ApprovalCardControl : Border
                     check.Click += (_, _) => { if (check.IsChecked == true) selected.Add(id); else selected.Remove(id); };
                     stack.Children.Add(check);
                 }
-                actions.Children.Add(MakePlainAction("선택한 스킬 수정 허용", t.Primary, () =>
+                actions.Children.Add(MakePlainAction(Bool(approval, "sdk_expansion") ? "선택한 스킬 수정 및 이후 실행 허용" : "선택한 스킬 수정 허용", t.Primary, () =>
                 {
                     if (selected.Count == 0) notify("수정을 허용할 스킬을 선택하세요.");
                     else _ = Decide("skill_choices", Obj("skills", selected.ToArray()));
@@ -144,7 +144,8 @@ public sealed class ApprovalCardControl : Border
                     if (!Bool(approval, "single_use") && Str(approval, "scope") is not ("general" or "general_other"))
                         Offer("이번 요청에서 계속 허용", "allow_turn");
                 }
-                Offer(approval["packages"] is not null ? "전체 설치 승인" : approval["skill_edit"] is not null ?
+                Offer(approval["packages"] is not null ? "전체 설치 승인" :
+                    Bool(approval, "sdk_expansion") ? "수정 및 이후 실행 허용" : approval["skill_edit"] is not null ?
                     "이 세션에서 수정 허용" : "이번만 허용", "allow");
             }
             stack.Children.Add(actions);

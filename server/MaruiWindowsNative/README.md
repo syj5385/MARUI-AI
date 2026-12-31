@@ -177,3 +177,7 @@ In private general chat, installed skills can use declared memory operations acr
 ### Choice cards in private chat
 
 Select an option, add a comment or enter a comment alone, then press **답변 보내기**. The card closes on acceptance. The assistant receives the full answer. Only your comment appears in your bubble, including after reopening the chat. The original response remains in the model history. Earlier submissions keep their existing display.
+
+### Approving new SDK operations
+
+Review the added operations on a skill edit or restore card. **수정 및 이후 실행 허용** authorizes the edit and future runs of the tools gaining operations after verification and saving. The card does not start a run. Additional operations require a fresh decision. Package installation, account checks and disabled tools keep their existing rules.

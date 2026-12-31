@@ -2,6 +2,8 @@
 
 ## 미배포 · 2026-12-31 (KST)
 
+- Show a combined edit and future execution decision for added SDK operations.
+
 - Keep the selected answer out of private chat bubbles and show only the comment. Remove separate skill memory approval prompts.
 
 - Open 30 turns or complete topics and prepend older pages on upward scroll. Keep the visible row anchored.

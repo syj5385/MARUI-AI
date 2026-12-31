@@ -127,7 +127,7 @@ async def decorate(db, owner, report):
         note="필요할 때 불러오는 도구, 연결한 스크립트 또는 도구 개발 기능이 있는 대화에 자동으로 제공됩니다."
         if name==tool_development.NAME:
             note=" · ".join(reasons) or "일반 대화에서 Ubuntu 연결 없이 개발 가능"
-            note+=". 연결된 등록 도구와 세션 도구의 소스 수정은 추가 승인이 없습니다. 읽기 전용 계획 단계에서는 사용할 수 없습니다."
+            note+=". 등록·세션 도구의 SDK 추가는 수정과 이후 실행을 한 번에 승인합니다. 읽기 전용 계획 단계에서는 사용할 수 없습니다."
         report["tools"].append({"id":"gateway."+name,"version":fingerprint(spec),"name":name,
             "kind":"native","source":"Gateway","bindings":[],"configurable":False,
             "description":spec["description"],"management":note})

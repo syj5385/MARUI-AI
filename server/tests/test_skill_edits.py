@@ -162,6 +162,8 @@ async def test_default_personal_empty_and_restart(tmp_path):
                 assert "skill-management.md" not in text
                 guide = db.general_context.markdown(owner, "instructions/skill-management.md")
                 assert guide.count("tool_develop skill_list") == 1
+                development = db.general_context.markdown(owner, "instructions/skill-development.md")
+                assert development.count("Check execution_approved") == 1
             assert "내 개인 지침" in db.general_context.instructions(owners[1])
             assert not await db.all("PRAGMA foreign_key_check")
         finally:
@@ -237,3 +239,69 @@ async def test_automatic_recovery_excludes_imports_and_keeps_pinned_code(server,
         await flow.db.run("UPDATE skill_versions SET origin='import' WHERE origin='tool'")
     assert await dev.recover(flow.db.tool_runtime,job,{"n":1},"script_exception") is None
     assert len(seen)==2
+
+
+@pytest.mark.parametrize("library", [False, True])
+async def test_expansion_approves_edit_and_run_once(server, monkeypatch, library):
+    from test_execution_approval import setup, run
+    flow, handle = await setup(server, monkeypatch, library=library)
+
+    async def expansion(ops):
+        skill, = (await flow.handle(dict(action="skill_list")))["skills"]
+        current = await flow.handle(dict(action="skill_read", skill_id=skill["skill_id"], version=skill["version"]))
+        tools = current["tools"]
+        tools["add_two"].update(operations=ops, mocks={op:{} for op in ops})
+        args = apply(skill)
+        args["arguments"]["tools"] = tools
+        task = asyncio.create_task(flow.handle(args))
+        card = await wait_card(flow)
+        assert card["sdk_expansion"] and ops[-1] in card["details"]
+        return task, card
+
+    if library:
+        # Even a standing session grant for an imported skill cannot approve new SDKs.
+        skill, = (await flow.handle(dict(action="skill_list")))["skills"]
+        await flow.db.run("UPDATE skill_versions SET origin='import' WHERE skill_id=?", (skill["skill_id"],))
+        await flow.db.run("INSERT INTO skill_session_grants VALUES(?,?,'import')",
+                          (flow.turn["session_id"], skill["skill_id"]))
+    task, card = await expansion(["gateway.network"])
+    assert (await decide(server,flow,card,"allow")).is_success
+    result = await task
+    tid = handle["tool_id"]
+    assert result["execution_approved"] == [tid] and not result["executed"]
+    handle["version"] = result["affected_versions"][tid]
+    for n in (2, 3):
+        assert await asyncio.wait_for(run(flow, handle, n), 2) == {"sum":n+2}
+    task, card = await expansion(["gateway.network","gateway.file.list"])
+    assert "추가 SDK · gateway.file.list" in card["details"]
+    assert (await decide(server,flow,card,"deny")).is_success
+    with pytest.raises(SheetsMcpError, match="skill_edit_denied"):
+        await task
+    assert await asyncio.wait_for(run(flow, handle, 4), 2) == {"sum":6}
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+async def test_failed_expansion_never_saves_auto(server, monkeypatch, conflict):
+    from test_execution_approval import setup
+    flow, handle = await setup(server, monkeypatch, library=True)
+    db = flow.db
+    skill, = (await flow.handle(dict(action="skill_list")))["skills"]
+    current = await flow.handle(dict(action="skill_read", skill_id=skill["skill_id"], version=skill["version"]))
+    tools = current["tools"]
+    tools["add_two"].update(operations=["gateway.network"], mocks={"gateway.network":{}})
+    args = apply(skill)
+    args["arguments"]["tools"] = tools
+    task = asyncio.create_task(flow.handle(args))
+    card = await wait_card(flow)
+    if conflict:
+        await db.run("INSERT INTO execution_preferences VALUES('first',?,'manual',0,'ask','new')",
+                     (handle["tool_id"],))
+    else:
+        async def fail(*args, **kwargs):
+            raise SheetsMcpError("tool_test_failed")
+        monkeypatch.setattr(dev, "validate_candidate", fail)
+    assert (await decide(server,flow,card,"allow")).is_success
+    with pytest.raises(SheetsMcpError, match="approval_changed" if conflict else "tool_test_failed"):
+        await task
+    assert not await db.one("SELECT 1 FROM execution_preferences WHERE mode='auto'")
+    assert tool_history.target("first", await skill_files.load(db,"first"), handle["tool_id"]).version == handle["version"]

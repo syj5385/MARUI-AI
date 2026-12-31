@@ -571,6 +571,13 @@ public class WindowsViewTests
                 Flush();
                 return card;
             }
+            var expansion = new ApprovalCardControl(gateway, theme, "demo", Obj("turn_id","test"),
+                Obj("id","sample","skill_edit",true,"sdk_expansion",true,"single_use",true,
+                    "details","추가 SDK · gateway.network"), _ => {}, () => {});
+            surface.Children.Add(expansion);
+            Flush();
+            Assert.Contains(Find<Button>(expansion), b => Equals(b.Content,"수정 및 이후 실행 허용"));
+            Assert.DoesNotContain(Find<Button>(expansion), b => Equals(b.Content,"이 세션에서 수정 허용"));
             var verified = Approval(false,false);
             Snapshot(surface,"verified-tool");
             ClickChip(Find<Button>(verified).Single(b => Equals(b.Content,"자동 승인")));
