@@ -80,6 +80,18 @@ public sealed class LocalPreferences
         set => SetGlobal("marui-chat-card-font", Math.Clamp(value, 12, 24));
     }
 
+    public int AnswerSpacing
+    {
+        get => Math.Clamp(GetGlobalInt("marui-chat-answer-spacing", 100), 90, 160);
+        set => SetGlobal("marui-chat-answer-spacing", Math.Clamp(value, 90, 160));
+    }
+
+    public int RequestSpacing
+    {
+        get => Math.Clamp(GetGlobalInt("marui-chat-request-spacing", 100), 90, 160);
+        set => SetGlobal("marui-chat-request-spacing", Math.Clamp(value, 90, 160));
+    }
+
     public int CardWidthPercent
     {
         get => Math.Clamp(GetGlobalInt("marui-chat-card-width", 80), 40, 100);

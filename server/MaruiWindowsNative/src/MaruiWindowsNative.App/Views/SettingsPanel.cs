@@ -1558,6 +1558,16 @@ public sealed partial class SettingsPanel : UserControl
         sp.Children.Add(Metric("카드 글자 크기", cardFontSlider, Note(""), " px", host,
             applyBtn, Note("변경한 너비와 글자 크기는 이 기기에 바로 저장됩니다.")));
 
+        Slider Spacing(string label, int initial, Action<int> save)
+        {
+            var slider = new Slider { Minimum = 90, Maximum = 160, Value = initial, IsSnapToTickEnabled = true };
+            slider.ValueChanged += (_, _) => { save((int)slider.Value); Apply(); };
+            sp.Children.Add(Metric(label, slider, Note(""), "%"));
+            return slider;
+        }
+        var answer = Spacing("AI 답변 줄간격", _app.Prefs.AnswerSpacing, v => _app.Prefs.AnswerSpacing = v);
+        var request = Spacing("사용자 요청 줄간격", _app.Prefs.RequestSpacing, v => _app.Prefs.RequestSpacing = v);
+        sp.Children.Add(MaruiDialog.Button("줄간격 초기화", () => { answer.Value = 100; request.Value = 100; }));
         PushPage("채팅창", new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = sp });
     }
 

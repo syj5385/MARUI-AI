@@ -34,7 +34,10 @@ def ledger_controller(monkeypatch):
         parts=path.split("/")
         jid=parts[2]
         if method=="PUT":
-            tool_controller.validate(body)
+            # Like the controller, consume the network profile before validating the base spec.
+            spec = dict(body)
+            assert spec.pop("network", False) in (False, "direct")
+            tool_controller.validate(spec)
             jobs.setdefault(jid,{"status":"ready","sequence":0,"spec":body})
         state=jobs[jid]
         if path.endswith("/send"):

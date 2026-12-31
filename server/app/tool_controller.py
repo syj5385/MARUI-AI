@@ -17,7 +17,7 @@ from . import runner_network
 from .private_output import guard
 
 CAP = 5
-MEMORY = 256 * 1024**2
+MEMORY = 1024**3
 MAX_STREAM = 1024 * 1024
 MAX_FRAME = 384 * 1024
 LABEL = "local.marui.tool-job"
@@ -67,22 +67,24 @@ MiB = 1024**2
 class Limits:
     memory: int
     disk: int
+    network: bool = False
 
-TOOL = Limits(MEMORY, 64 * MiB)
 
-
-NETWORK = Limits(MEMORY, 65 * MiB)
+PROFILES = {(ram, network): Limits(ram * MEMORY, (65 if network else 64) * MiB, network)
+            for ram in (1, 2, 3) for network in (False, True)}
+TOOL = PROFILES[1, False]
+NETWORK = PROFILES[1, True]
 NETWORK_GUARD = Path(__file__).with_name("network_guard.py").read_text()
 
 
 def free_slot(prefix, live, reserved, new, *, memory, available, disk):
     """Reserve mode from the controller only. Refuse ambiguous or untracked Docker state."""
-    if new not in (TOOL,NETWORK) or not live.issubset(reserved):
+    if new not in PROFILES.values() or not live.issubset(reserved):
         return None
     if len(reserved)>=CAP:
         return None
     profiles = [*reserved.values(), new]
-    if any(p not in (TOOL,NETWORK) for p in profiles):
+    if any(p not in PROFILES.values() for p in profiles):
         return None
     if memory < sum(p.memory for p in profiles) + 256 * MiB:
         return None
@@ -102,8 +104,8 @@ def limits(name, namespace, profile=TOOL, *, direct=False, guest_root=False):
     else:
         access.append("--read-only")
     temp = "/tmp:rw,nosuid,nodev," + ("exec" if guest_root else "noexec") + ",size=32m,mode=1777"
-    return ["--name", name, "--label", LABEL+"="+namespace, "--network", namespace+"-tool-egress" if profile==NETWORK and direct else "none",
-            *(runner_network.arguments("--env") if profile == NETWORK and direct else []),
+    return ["--name", name, "--label", LABEL+"="+namespace, "--network", namespace+"-tool-egress" if profile.network and direct else "none",
+            *(runner_network.arguments("--env") if profile.network and direct else []),
             *access, "--security-opt", "no-new-privileges",
             "--memory", str(profile.memory), "--memory-swap", str(profile.memory), "--cpus", "1",
             "--pids-limit", "48", "--ulimit", "nofile=128:128", "--ulimit", "core=0",
@@ -118,6 +120,7 @@ class Pool:
         self.active = {}
         self.network_lock=asyncio.Lock()
         self.root_scopes = set()
+        self.tool_ram = {}
         self.namespace = ctl.namespace
         self.prefix = "marui-job-" + self.namespace + "-"
         self.db = sqlite3.connect(ctl.root / "jobs.sqlite3", isolation_level=None)
@@ -171,6 +174,7 @@ class Pool:
 
     async def reconcile(self, desired):
         self.ctl.allowed = set(desired)
+        self.tool_ram = {s: p.get("tool_ram_gib", 1) for s,p in desired.items()}
         self.root_scopes = {scope for scope, policy in desired.items() if policy.get("tool_root") is True}
         for state in list(self.active.values()):
             scope = state["spec"]["scope"]
@@ -220,8 +224,8 @@ class Pool:
             """SELECT id,bytes,ready,last_used FROM environments LEFT JOIN environment_sources USING(id)
                WHERE scope=?""", (scope,))]
         return web.json_response({"protocol":1,"private_input":1,"offline":CAP,"network":CAP,"shared_slots":True,
-            "occupied":{"network":sum(s["profile"]==NETWORK for s in self.active.values()),
-            "offline":sum(s["profile"]!=NETWORK for s in self.active.values())},"max_jobs":CAP,"memory":MEMORY,"temporary":32*1024**2,
+            "occupied":{"network":sum(s["profile"].network for s in self.active.values()),
+            "offline":sum(not s["profile"].network for s in self.active.values())},"max_jobs":CAP,"memory":self.tool_ram.get(scope, 1) * MEMORY,"temporary":32*1024**2,
             "free":shutil.disk_usage(self.ctl.root).free,"environments":envs,"budget":self.budget,
             "image":await self.docker("image","inspect",self.image,"--format","{{.Id}}")})
 
@@ -250,7 +254,7 @@ class Pool:
             self.db.execute("INSERT INTO environments VALUES(?,?,?,0)",(eid,scope,36*1024**2))
             try:
                 await self.docker("volume","create","--label",LABEL+"="+self.namespace,volume)
-                size = int(await self.docker("run",*limits(name,self.namespace),
+                size = int(await self.docker("run",*limits(name,self.namespace,state.get("profile", TOOL)),
                     "-v",volume+":/env","--entrypoint","/usr/bin/python3",image,"-IB","-c",INSTALL,
                     stdin=canonical(packages)))
                 if not 0<size<=36*1024**2:
@@ -284,9 +288,7 @@ class Pool:
         network = spec.pop("network", False) if profile == TOOL and isinstance(spec, dict) else False
         local_private = network == "local_private"
         direct = network == "direct"
-        if direct:
-            profile = NETWORK
-        elif network is not False and not local_private:
+        if not direct and network is not False and not local_private:
             raise web.HTTPBadRequest()
         inference=spec.pop("inference",False) if isinstance(spec,dict) else False
         from . import tool_packages
@@ -316,6 +318,10 @@ class Pool:
             if meminfo.exists():
                 free = next((int(line.split()[1])*1024 for line in meminfo.read_text().splitlines()
                              if line.startswith("MemAvailable:")), memory)
+            # Freeze the trusted per-key limit at admission, never from the submitted spec.
+            if spec["scope"] not in self.ctl.allowed:
+                raise web.HTTPForbidden()
+            profile = PROFILES[self.tool_ram.get(spec["scope"], 1), direct]
             name = free_slot(self.prefix, live, reserved, profile, memory=memory, available=free,
                              disk=shutil.disk_usage(self.ctl.root).free)
             if name is None or self.db.execute("SELECT count(*) FROM jobs WHERE data IS NOT NULL").fetchone()[0]>=128:
@@ -381,7 +387,7 @@ class Pool:
             async with self.network_lock:
                 await ensure_network(self.namespace+"-tool-egress", self.namespace, False)
         worker = ["-I","-B","-u","-c",WORKER]
-        if state["profile"] == NETWORK or state.get("local_private"):
+        if state["profile"].network or state.get("local_private"):
             worker = ["-ISB","-u","-c",f"DIRECT={direct!r}\nLOCAL_PRIVATE={local_private!r}\n"+NETWORK_GUARD+"\n"+WORKER]
         if spec.get("javascript"):
             js=Path(__file__).with_name("runner_skill_worker.js").read_text()
@@ -480,6 +486,7 @@ class Pool:
         jid,(status,data,_) = self.get(request)
         state = self.active.get(jid,{})
         return web.json_response({"status":status,"data":json.loads(data) if data else None,
+            "memory_mib":state.get("profile", TOOL).memory // MiB,
             "private_input":int(bool(state.get("direct") or state.get("local_private"))),"local_private":bool(state.get("local_private")),"operation":state.get("operation"),"sequence":state.get("sequence"),"started":state.get("started")})
 
     async def send(self,request):

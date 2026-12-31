@@ -143,7 +143,7 @@ internal sealed class AnswerView : RichTextBox
 
     private Paragraph Text(IEnumerable<InlineRun> runs, double size, bool bold = false)
     {
-        var p = new Paragraph { FontSize = size, LineHeight = size * 1.55, Margin = new Thickness(0,2,0,6) };
+        var p = new Paragraph { FontSize = size, LineHeight = size * 1.55 * _theme.Prefs.AnswerSpacing / 100, Margin = new Thickness(0,2,0,6) };
         foreach (var part in runs)
         {
             if (part.LineBreak)

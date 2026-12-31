@@ -4,6 +4,29 @@
 
 ## 2026-12-31 (KST)
 
+### Knowledge SDK and Windows skill details
+
+- Registered tools can list, read, create, append and update explicitly granted knowledge documents in private general chats. Key administrators control grants by tool version, file and operation. Card retries return the original receipt. Existing personal instructions are preserved.
+- Windows skill details align file and export rows, move file actions into the detail view and keep save and delete in the footer.
+
+### Per-key Tool Runner memory
+
+- Existing and new keys default to 1 GiB per job. Administrators can select 1, 2 or 3 GiB at issue or edit. The controller captures this value when a job acquires its slot. Reduced headroom can lower concurrency. Ubuntu RAM and ongoing jobs are independent.
+- Tool descriptions reflect the configured limit. The runtime SDK reports the admitted limit. Updated shared guidance without editing user-owned instructions.
+- Synthetic key UI and API checks cover persistence and rejection of invalid values. Disposable offline containers reported the expected cgroup limits for all three sizes. No production keys or live jobs were modified.
+
+### Thread attachments and editor focus
+
+- The web, Android and Windows timeline reply fields have an attachment menu and independent attachment drafts. A reply uses the existing chat upload API and retains its parent. File-only messages use the same prompt as a new topic.
+- Background response updates preserve the active editor and selection. No changes to model instructions, execution permissions or Gateway storage.
+- Synthetic tests cover thread isolation, attachment removal, retries, selection and history. Physical keyboard composition and native system file pickers still need device checks.
+
+### Session pins, line spacing, mouse wheels and tool approvals
+
+- All clients post an explicit boolean to /v1/sessions/{session_id}/pin with the existing session edit checks. Older servers can use PATCH after a missing or unsupported route. A 403 is never retried. Synthetic sessions covered cookie clients, origin rejection, membership, shared conversations and unpinning. The reported bare HTTP 403 could not be reproduced on the local Gateway.
+- Each client saves separate line spacing percentages for AI and user text. Android accumulates small mouse wheel events in chat and scrolling menus. Windows exposes eligible tool and vault automatic decisions separately and keeps temporary credentials single-use.
+- The Gateway's existing tool approval policy and model instructions are unchanged. Synthetic sessions and UI fixtures were used. No production approvals, credentials or physical Bluetooth devices were used.
+
 ### Windows switch and calendar colors
 
 - Common and settings switches share neutral tracks and knobs. Today and the selected calendar date use whichever of white and black gives higher contrast. Hover keeps the date fill intact. The Today action also uses a readable accent against the calendar surface.

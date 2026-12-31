@@ -27,6 +27,27 @@ public sealed class GatewayAndSseTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => CalendarRequests.SendAsync(gateway, list));
     }
 
+    [Theory]
+    [InlineData(200)]
+    [InlineData(403)]
+    [InlineData(405)]
+    public async Task PinUsesDedicatedPostAndNeverRetriesForbidden(int status)
+    {
+        var methods = new List<string>();
+        using var handler = new StubHandler(req =>
+        {
+            methods.Add(req.Method.Method);
+            Assert.Equal("/v1/sessions/demo" + (req.Method == HttpMethod.Post ? "/pin" : ""), req.RequestUri!.AbsolutePath);
+            Assert.Equal("""{"pinned":true}""", req.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            return new HttpResponseMessage(req.Method == HttpMethod.Post ? (HttpStatusCode)status : HttpStatusCode.OK)
+                { Content = new StringContent("{}") };
+        });
+        using var gateway = new GatewayClient("https://gateway.test", handler);
+        if (status == 403) await Assert.ThrowsAsync<GatewayFailureException>(() => gateway.SetPinnedAsync("demo",true));
+        else await gateway.SetPinnedAsync("demo",true);
+        Assert.Equal(status == 405 ? new[]{"POST","PATCH"} : new[]{"POST"}, methods);
+    }
+
     private sealed class StubHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, HttpResponseMessage> _handler;

@@ -1,5 +1,9 @@
 # 마루이 LLMServer
 
+Use + on the left of a timeline reply to attach photos or files. Each thread keeps its own draft, separate from new topics. Select a pending file’s remove control to detach it. Incoming AI replies keep the current editor active.
+
+In Settings → 채팅창, adjust AI 답변 줄간격 and 사용자 요청 줄간격 independently from 90% to 160%. Each device saves its own values. 줄간격 초기화 restores both to 100%. Conversation pinning uses the dedicated Gateway pin action on updated servers.
+
 When linking a vault account, choose manual (default), conditional or automatic secret approval. Automatic approval applies to future uses of the link. Tool execution approval is separate. Temporary secrets have no persistent policy.
 
 Windows uses neutral switches and contrast-aware calendar dates. In the Windows app, select part of an AI answer and press Ctrl+C to paste Markdown text into another editor. Windows settings Back moves to the parent. The new topic button sits below the timeline and notification cards have black outlines.
@@ -325,7 +329,7 @@ Gateway 이미지의 판독기는 requirements-uploads.txt 패키지와 libarchi
 
 ## 러너 내부 권한
 
-Ubuntu 러너는 키별 영구 환경 안에서 root로 실행합니다. 키 관리 → Ubuntu runner 설정 → 도구 러너 내부 root 권한 허용을 켜면 해당 키의 일반 대화에서 도구가 일회성 컨테이너 안에서 root로 실행됩니다. 시스템 파일 변경과 임시 실행 파일을 지원하며 작업이 끝나면 사라집니다. 신규 키는 기본 해제입니다. 해제하면 제어기가 설정을 동기화하면서 진행 중인 해당 root 작업을 중지합니다. 호스트·다른 키 접근 권한은 없습니다. 재사용 패키지 환경은 읽기 전용이며 네트워크 선언, 보관함 권한, 실행 승인과 자원 한도는 별도입니다.
+Ubuntu 러너는 키별 영구 환경 안에서 root로 실행합니다. 키 관리 → Tool Runner 설정 → 도구 러너 내부 root 권한 허용을 켜면 해당 키의 일반 대화에서 도구가 일회성 컨테이너 안에서 root로 실행됩니다. 시스템 파일 변경과 임시 실행 파일을 지원하며 작업이 끝나면 사라집니다. 신규 키는 기본 해제입니다. 해제하면 제어기가 설정을 동기화하면서 진행 중인 해당 root 작업을 중지합니다. 호스트·다른 키 접근 권한은 없습니다. 재사용 패키지 환경은 읽기 전용이며 네트워크 선언, 보관함 권한, 실행 승인과 자원 한도는 별도입니다.
 
 ## 도구 실행과 SDK 관리
 
@@ -536,7 +540,7 @@ Write new skill instructions and references in concise English. Keep literal ide
 
 [8-3 승인 대기 검증 및 운영 조건](docs/APPROVAL_SLOTS.md)
 
-Tool Runner는 도구 작업마다 일회성 컨테이너를 생성합니다. CPU 1개, 메모리 256 MiB, 임시 공간 32 MiB, 프로세스 48개가 기본입니다. 일반 모든 슬롯에서 네트워크를 사용할 수 있습니다. 파일은 고정 크기 정책 없이 실제 저장공간, 실행 시간, 전송·메모리 및 DB 한도 내에서 처리합니다.
+Tool Runner는 도구 작업마다 일회성 컨테이너를 생성합니다. CPU 1개, 메모리 1 GiB(키 관리 → Tool Runner 설정에서 새 작업마다 1·2·3 GiB 선택), 임시 공간 32 MiB, 프로세스 48개가 기본입니다. 일반 모든 슬롯에서 네트워크를 사용할 수 있습니다. 파일은 고정 크기 정책 없이 실제 저장공간, 실행 시간, 전송·메모리 및 DB 한도 내에서 처리합니다.
 
 - 실행 설정의 `wheels`에는 관리자가 Runner 제어기의 `/run/key-runner/approved-wheels/<sha256>.whl`에 배치한 순수 Python 패키지의 SHA-256 목록을 지정합니다. 설치 시 네트워크를 사용하지 않습니다. 키·이미지·의존성 목록이 같으면 하나의 읽기 전용 환경을 재사용합니다. 기본 키별 한도는 64 MiB(`TOOL_ENV_BUDGET_MIB`)이며 새 환경 생성에 36 MiB의 여유가 필요합니다. 별도 의존성이 없으면 기본 Python을 사용합니다.
 - 스크립트 입출력 검사는 `app/tool_schema.py`에 정의한 타입, 속성, 필수 항목, 추가 속성, 배열 항목, 길이·개수·수치 범위, enum, const, anyOf, oneOf를 지원합니다. 지원하지 않는 제약은 등록 시 거부합니다.
@@ -1114,3 +1118,9 @@ Android 네이티브 앱의 **설정 → 예약 및 자동 메시지 → 예약 
 **예약 실행 내역**에서 회차별 결과를 확인하세요. 스마트폰 탭에서 이 기기의 결과만 읽거나 삭제할 수 있습니다. 결과를 삭제해도 예약과 수집 원본은 유지됩니다. 스마트폰 결과는 해당 데이터의 보관 기간을 따릅니다. 두 종류를 함께 조회하면 더 짧은 기간이 적용됩니다.
 
 Android 네이티브 앱의 설정에서 앱 알림, SMS와 MMS 텍스트 수집을 선택하고 키별 AI 권한을 설정합니다. 이 기기의 일반 대화에서 “오늘 받은 문자 보여줘”처럼 바로 요청하세요. 원문은 답변의 **이 기기에서 기록 보기**에서 확인하고, 삭제는 단말에서 대상을 확인합니다. 첫 조회 후 해당 대화 전체가 기기 전용이 됩니다. 공유 대화, 웹에서는 사용할 수 없습니다. [설정 방법과 지원 범위](docs/MOBILE_IMPLEMENTATION.md)를 확인하세요.
+
+### Private knowledge in library tools
+
+Open /keys → 도구 연결 관리, expand a trusted tool, enter an exact path such as `knowledge/운동기록.md`, select operations and press the check icon. Grants bind the key and tool version. Recheck them after code changes. Grant append alone for an existing log. Reading exposes the file to the tool, including tools capable of network access. No grants are installed by default.
+
+See [Knowledge SDK](docs/GUIDEBOOK/gatewaySDK.md) for card submission, version checks and retry behavior.

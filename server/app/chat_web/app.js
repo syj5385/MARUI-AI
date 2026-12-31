@@ -1331,7 +1331,7 @@ function updateControls() {
   el("attach-media").disabled = !allowsImages();
   if (openPicker && el(openPicker + "-picker").disabled) closePicker();
   prompt.disabled = false;
-  prompt.readOnly = sending;
+  prompt.readOnly = false;
   const command = matchingCommands().length > 0;
   el("send").disabled = prompt.disabled || sending ||
     (!command && (selected?.status === "unavailable" || !provider));
@@ -1592,7 +1592,14 @@ function appendSessionActions(actions, menu, session, sharedFriend = null) {
   pin.addEventListener("click", () => {
     menu.open = false;
     void run(async () => {
-      const updated = await api(sessionsAPI + "/" + encodeURIComponent(session.session_id), "PATCH", { pinned: !session.pinned_at });
+      const path = sessionsAPI + "/" + encodeURIComponent(session.session_id);
+      const state = { pinned: !session.pinned_at };
+      let updated;
+      try { updated = await api(path + "/pin", "POST", state); }
+      catch (error) {
+        if (![404,405].includes(error.status)) throw error;
+        updated = await api(path, "PATCH", state);
+      }
       if (selected?.session_id === updated.session_id) selected.pinned_at = updated.pinned_at;
       if (sharedFriend) {
         await window.friendsUI?.refresh();
@@ -3430,7 +3437,7 @@ function expandAndFocusPrompt() {
   }
   const keepVisible = () => {
     syncVisualViewport();
-    if (document.activeElement !== prompt && !prompt.disabled) {
+    if (document.activeElement === document.body && !prompt.disabled) {
       prompt.focus({ preventScroll: true });
     }
     scrollToEnd();
@@ -3500,7 +3507,7 @@ function followHistoryGestures() {
       followLatest = false;
       scrollHistoryAfterExpandUntil = 0;
     }
-    if (!intentTimeline.enabled(selected)) setPromptCollapsed(true);
+    if (!intentTimeline.enabled(selected) && document.activeElement !== el("prompt")) setPromptCollapsed(true);
   }
   history.addEventListener("scroll", () => {
     const current = history.scrollTop;
@@ -3551,7 +3558,7 @@ function followHistoryGestures() {
   });
 }
 
-function clearTranscript() {
+function clearTranscript(keepComposer = false) {
   chatBar.show();
   followLatest = true;
   if (el("request-viewer").open) el("request-viewer").close();
@@ -3562,7 +3569,7 @@ function clearTranscript() {
     if (item.inlineSrc?.startsWith("blob:")) URL.revokeObjectURL(item.inlineSrc);
   }
   previews.clear();
-  intentTimeline.clear();
+  intentTimeline.clear(keepComposer);
   el("messages").replaceChildren();
   el("welcome").hidden = false;
   el("welcome").querySelector("h2").textContent = pickWelcomeHeading();
@@ -3791,8 +3798,19 @@ async function loadHistory(token = viewToken) {
     history.push(...page.data);
     offset = page.next_offset;
   } while (offset !== null);
-  clearTranscript();
-  return renderHistoryPage(history, sid);
+  const active = document.activeElement;
+  const topic = active?.matches(".intent-field") && active.closest("[data-intent-id]")?.dataset.intentId;
+  const selection = topic && [active.selectionStart, active.selectionEnd, active.selectionDirection];
+  clearTranscript(active === el("prompt"));
+  const result = renderHistoryPage(history, sid);
+  if (topic && document.activeElement === document.body) {
+    const editor = el("messages").querySelector('[data-intent-id="' + CSS.escape(topic) + '"] > .intent-answer > .intent-reply textarea');
+    if (editor) {
+      editor.focus({preventScroll:true});
+      editor.setSelectionRange(...selection);
+    }
+  }
+  return result;
 }
 
 function renderHistoryPage(history, sid, fragment = null, older = false) {
@@ -4004,6 +4022,7 @@ async function openSession(id) {
   closeSidebar();
   const session = await api(sessionsAPI + "/" + encodeURIComponent(id));
   if (token !== viewToken) return;
+  const sameSession = selected?.session_id === id;
   switchPromptDraft(id);
   selected = session;
   if (session.shared) window.friendsUI?.watchSharedSession(session.session_id);
@@ -4013,14 +4032,14 @@ async function openSession(id) {
   unreadSessions.delete(session.session_id);
   syncSessionHistory();
   agentOptions = [];
-  clearTranscript();
+  if (!sameSession) clearTranscript();
   refreshPromptPlaceholder();
   setModelControls();
   renderDetails();
   remember(selected);
   const historyInfo = await loadHistory(token);
   if (token !== viewToken || historyInfo === null) return;
-  intentTimeline.enter();
+  if (!sameSession) intentTimeline.enter();
   renderFirstSetup(session.first_setup, id);
   const { restoredRequests, renderedTurnIds } = historyInfo;
   if (selected.backend === "antigravity" && ["active", "idle"].includes(selected.status) && !session.current_turn) {
@@ -4290,6 +4309,11 @@ const approvalOperations = new Map(Object.entries({
   "gateway.file.read":"파일 읽기", "gateway.file.write":"파일 만들기 및 덮어쓰기",
   "gateway.file.copy":"파일 복사", "gateway.file.move":"파일 이동",
   "gateway.file.delete":"파일을 휴지통으로 이동", "gateway.file.attach":"작업 파일을 대화에 첨부",
+  "gateway.memory.list": "기억문서 목록 조회",
+  "gateway.memory.read": "기억문서 읽기",
+  "gateway.memory.append": "기억문서 끝에 추가",
+  "gateway.memory.create": "기억문서 생성",
+  "gateway.memory.update": "기억문서 수정",
   "gateway.state.get":"저장한 값 읽기", "gateway.state.put":"값 저장 및 수정",
   "gateway.state.delete":"저장한 값 삭제", "gateway.state.list":"저장 항목 조회",
   "gateway.state.search":"저장 항목 검색", "gateway.state.history":"변경 이력 조회",
@@ -5209,9 +5233,10 @@ async function startBackgroundTurn(sessionId, turnId, status, input, { userEl = 
 
 // Keep one receipt per unsent draft when a network error leaves delivery uncertain.
 const uncertainDrafts = new Map();
-async function sendMessage(message, { keepOpen = false, clarificationTurn = null, topicParent = null } = {}) {
+async function sendMessage(message, { keepOpen = false, clarificationTurn = null, topicParent = null, topicFiles = [] } = {}) {
   if (sending) return;
-  const files = clarificationTurn || topicParent ? [] : attachments;
+  const files = clarificationTurn ? [] : topicParent ? topicFiles : attachments;
+  const promptBefore = el("prompt").value;
   const planMode = !topicParent && planEnabled();
   checkChatDraft(files);
   if (files.some((file) => file.kind === "image" || file.kind === "video") && !allowsImages()) {
@@ -5295,7 +5320,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
       return false;
     }
     if (autoTitle) void watchTitle(targetSession.session_id);
-    if (!clarificationTurn && !topicParent && token === viewToken) {
+    if (!clarificationTurn && !topicParent && token === viewToken && el("prompt").value === promptBefore) {
       if (intentTimeline.enabled(targetSession)) {
         keepOpen=false;
         intentTimeline.closeSheet();
@@ -5305,6 +5330,11 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
       refreshPromptPlaceholder();
       attachments = [];
       drawAttachments();
+    }
+    else if (!clarificationTurn && !topicParent && token === viewToken) {
+      attachments = attachments.filter(file => !files.includes(file));
+      drawAttachments();
+      keepOpen = true;
     }
     const sentFiles = turn.input?.attachments?.length ? turn.input.attachments : files;
     if (turn.human_only) {
@@ -5337,7 +5367,8 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
   } finally {
     sending = false;
     updateControls();
-    if (keepOpen && !el("prompt").disabled) {
+    if (keepOpen && token === viewToken && !el("prompt").disabled &&
+        [document.body, el("send"), el("prompt")].includes(document.activeElement)) {
       el("prompt").focus({ preventScroll: true });
       requestAnimationFrame(syncVisualViewport);
     }
@@ -7212,6 +7243,32 @@ function contextMarker(article, text) {
 {
   const slider = el("font-size");
   const error = el("font-size-error");
+  for (const role of ["answer", "request"]) {
+    const id = "chat-" + role + "-spacing";
+    const key = "marui-" + id;
+    const control = el(id);
+    const display = value => {
+      const n = Number(value);
+      control.value = Number.isInteger(n) && n >= 90 && n <= 160 ? n : 100;
+      const percent = control.value + "%";
+      control.setAttribute("aria-valuetext", percent);
+      el(id + "-value").value = percent;
+      document.documentElement.style.setProperty("--" + id, String(control.value / 100));
+    };
+    try { display(localStorage.getItem(key)); } catch { display(100); }
+    function save(value) {
+      display(value);
+      try {
+        localStorage.setItem(key, control.value);
+        el("chat-spacing-error").hidden = true;
+      } catch { el("chat-spacing-error").hidden = false; }
+    }
+    control.addEventListener("input", () => save(control.value));
+    el("chat-spacing-reset").addEventListener("click", () => save(100));
+    window.addEventListener("storage", event => {
+      if (event.key === key || event.key === null) display(event.newValue);
+    });
+  }
   const cardKey = "marui-chat-card-font";
   const cardSlider = el("chat-card-font");
   const reset = el("chat-card-font-reset");

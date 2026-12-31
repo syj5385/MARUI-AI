@@ -41,7 +41,7 @@ final class IntentTimeline {
         return "intent".equals(style);
     }
 
-    static void reset(MessageLayout row) {
+    static void reset(MessageLayout row, boolean keepEditor) {
         row.dismissFailure = null;
         LinearLayout pin = row.findViewById(R.id.intentHeader);
         if (row.rail != null) {
@@ -57,7 +57,7 @@ final class IntentTimeline {
         pin.setVisibility(View.GONE);
         row.<LinearLayout>findViewById(R.id.intentChildren).removeAllViews();
         row.restoreAnswer();
-        row.findViewById(R.id.intentAsk).setVisibility(View.GONE);
+        if (!keepEditor) row.findViewById(R.id.intentAsk).setVisibility(View.GONE);
         row.rail = null;
     }
 

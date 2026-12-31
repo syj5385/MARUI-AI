@@ -391,7 +391,11 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             FirstSetup.bind(c, (LinearLayout) root, child(t, "setup"));
             return;
         }
-        IntentTimeline.reset((MessageLayout) root);
+        MessageLayout messageRow = (MessageLayout) root;
+        boolean keepEditor = !nested && timeline(t) && str(t,"turn_id").equals(messageRow.topicId)
+                && "completed".equals(str(t,"status")) && !RunWatcher.pending(t)
+                && str(t,"intent_parent").isEmpty() && root.findViewById(R.id.topicPrompt).hasFocus();
+        IntentTimeline.reset(messageRow, keepEditor);
         ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) root.getLayoutParams();
         margins.bottomMargin = a.theme.dp(6);
         if (!nested && (joined(t) || timeline(t) && IntentTimeline.hidden(c,t))) {
@@ -438,6 +442,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
         }
         ((TextView) root.findViewById(R.id.time)).setText(time(str(t, "created_at")));
         TextView sent = root.findViewById(R.id.requestText);
+        sent.setLineSpacing(0, theme.requestSpacing / 100f);
         LinearLayout userFilesBox = root.findViewById(R.id.userFiles);
         userFilesBox.removeAllViews();
         if (nested) IntentTimeline.styleFollowUp(user, theme);
@@ -539,8 +544,9 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             clarification.mount(host);
         } else host.removeAllViews();
         // The server also includes a plain-text copy of the choices for older clients.
-        MarkdownBlocks.bind(a, root.findViewById(R.id.answerBlocks),
-                asking ? str(q, "question") : copy, theme.cardFont);
+        LinearLayout answers = root.findViewById(R.id.answerBlocks);
+        MarkdownBlocks.bind(a, answers, asking ? str(q, "question") : copy, theme.cardFont);
+        applyAnswerSpacing(answers, theme.dp(1), 1.17f * theme.answerSpacing / 100f);
         if (!str(t, "error").isEmpty() && !(timeline(t) && state.equals("cancelled")))
             label(extra, str(child(theme.labels, "errors"), str(t, "error"), str(t, "error")))
                     .setTextColor(theme.red);
@@ -633,6 +639,14 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                 children.addView(cell.itemView);
             }
             IntentTimeline.bind(c, (MessageLayout) root, t, question);
+        }
+    }
+
+    private static void applyAnswerSpacing(android.view.ViewGroup group, int extra, float multiplier) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View v = group.getChildAt(i);
+            if (v instanceof TextView text) text.setLineSpacing(extra, multiplier);
+            else if (v instanceof android.view.ViewGroup child) applyAnswerSpacing(child, extra, multiplier);
         }
     }
 

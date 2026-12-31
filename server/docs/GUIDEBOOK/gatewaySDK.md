@@ -12,7 +12,8 @@
 | 8 | `gateway.confirm` | 사용자에게 승인 요청 | 1 |
 | 9 | `gateway.attachment` | 응답 첨부파일 생성 및 검증 | 1 |
 | 10 | `gateway.card` | 인터랙티브 시각화 카드 게시 | 1 |
-| | **합계** | | **23** |
+| 11 | `gateway.memory.*` | Private knowledge documents | 5 |
+| | **합계** | | **28** |
 
 ## 2. SDK별 상세 기능
 
@@ -164,3 +165,27 @@ Gateway DB의 `tool_records` 테이블을 사용하며 다음과 같은 제한�
 | 다른 세션의 대화 내역 직접 조회 | ❌ |
 
 이 중 일부는 에이전트가 별도의 전용 도구를 통해 수행할 수 있어.
+
+### ⑪ Private knowledge — `gateway.memory.*`
+
+Use installed library tools in private general chats only. Declare each operation in scripts.json, test with synthetic mocks and obtain separate grants in /keys → 도구 연결 관리 for the exact file and tool version. Neither session scripts nor scheduled jobs are supported. Keep passwords and tokens out of documents.
+
+| Operation | Arguments and result |
+|---|---|
+| `gateway.memory.list` | No arguments. Returns items with path and revision for existing list-granted files. |
+| `gateway.memory.read` | Pass path and optional character offset. Follow next_offset until null, passing the initial revision as expected_revision. Each page has up to 4096 characters. |
+| `gateway.memory.create` | Pass path and content with YAML description front matter. Fails if the file exists. |
+| `gateway.memory.append` | Pass path and content including any newline. Optional expected_revision. Requires an existing document. |
+| `gateway.memory.update` | Pass path, full content and expected_revision. On conflict read again and reconcile with the user. |
+
+Bind the completion action of gateway.card to the registered tool ID and version. For a validated integer field called steps and an existing document, the handler can be:
+
+```python
+def run(request, operation):
+    steps = request["arguments"]["steps"]
+    receipt = operation("gateway.memory.append", path="knowledge/운동기록.md",
+                        content=f"- {steps} steps\n")
+    return {"status": receipt["status"], "revision": receipt["revision"]}
+```
+
+The Gateway commits one write per path per job or card action. Retrying identical arguments returns the original receipt with replayed=true. A changed submission on the same action fails. Use a new card for another record. Show status in the same card and never submit during rendering or restoration. A permission failure requires administrator review.

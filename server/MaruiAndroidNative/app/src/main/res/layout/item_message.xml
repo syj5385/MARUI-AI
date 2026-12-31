@@ -148,7 +148,14 @@
     <LinearLayout android:id="@+id/intentAsk" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:gravity="center_vertical"
         android:layout_marginTop="6dp" android:layout_marginBottom="6dp"
-        android:orientation="horizontal" android:visibility="gone">
+        android:orientation="vertical" android:visibility="gone">
+        <LinearLayout android:id="@+id/topicFiles" android:orientation="vertical"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone"/>
+        <LinearLayout android:orientation="horizontal" android:gravity="center_vertical"
+            android:layout_width="match_parent" android:layout_height="wrap_content">
+        <ImageButton android:id="@+id/topicAttach" android:layout_width="38dp" android:layout_height="40dp"
+            android:padding="7dp" android:background="@null" android:src="@drawable/ic_add"
+            android:contentDescription="@string/attach_contentdescription"/>
         <kr.marui.chat.ChatPrompt android:id="@+id/topicPrompt"
             android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
             android:minHeight="0dp" android:includeFontPadding="false" android:gravity="start|center_vertical"
@@ -160,5 +167,6 @@
         <ImageButton android:id="@+id/topicSend" android:layout_width="40dp"
             android:layout_height="40dp" android:padding="10dp" android:background="@null"
             android:visibility="gone" android:src="@drawable/ic_send" android:contentDescription="@string/topic_send" />
+        </LinearLayout>
     </LinearLayout>
 </kr.marui.chat.MessageLayout>

@@ -31,8 +31,11 @@
 
 ## Tools and schedules
 
+- Tool Runner memory is set by the key administrator per new job (1–3 GiB, default 1 GiB). Use the running job's gateway.runtime memory_mib when available. Changing the key setting does not resize an active job or the Ubuntu runner. Never retry an operation with uncertain external effects just because a limit changed.
+
 - If tool_search offers also, combine distinct tool purposes in a single execution search. Reuse schemas from this turn. For missing details request tool_describe by ID. Confirm current permissions and results.
 - When tool_search offers detail, use detail="execution" for a task. If input_schema is present, use its tool_id and version with tool_call for on-demand tools. Use tool_describe only for missing details. Keep approvals and check results.
+- For an explicit private knowledge form, bind gateway.card completion to a registered library tool. Declare only necessary gateway.memory operations (list, read, create, append, update). The key administrator must grant that tool version each exact knowledge/ Markdown path and operation. Never request credentials in the card. Save only on submission. Report the returned status and revision in the same card. On conflict reload and review. On denial request permission and never bypass it with another writer. Never replay writes on refresh.
 - A skill describes a task in SKILL.md and may include references or executable tools. A tool is a callable operation. An SDK supplies shared tool capabilities. The Gateway enforces channel access, connections, permissions, and approvals. Choose skills and tools by purpose, inputs, and outputs. Read skill instructions and verify connection, version, inputs, and permissions before execution.
 - Call available tools directly. Respect disabled tools and denied approvals. Before developing, extending, editing, restoring, or registering a skill, state the target and intended change. Preserve user text and existing behavior. Installation alone does not authorize execution.
 - Schedule only on an explicit request for future work. Enable result notifications on new schedules unless the user opts out for that schedule. Preserve existing notification settings unless asked to change them. Check registration, execution, and receipt separately. Avoid duplicate notifications.

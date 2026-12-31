@@ -177,6 +177,7 @@ class ToolRuleEdit(Strict):
 class RunnerSettings(Strict):
     runner_file_access: bool = False
     tool_runner_root: bool = False
+    tool_runner_ram_gib: int = Field(default=1, ge=1, le=3)
     runner_enabled: bool = False
     runner_ram_gib: Annotated[int, Field(ge=1, le=16)] = 1
     runner_disk_gib: Annotated[int, Field(ge=1, le=2147483647)] = 8
@@ -413,6 +414,10 @@ class DocumentPart(InstructionUpload):
     offset: Annotated[int, Field(ge=0)]
     chunk: Annotated[str, StringConstraints(min_length=1, max_length=96000)]
     final: bool
+
+
+class SessionPin(Strict):
+    pinned: bool
 
 
 class Edit(Strict):
@@ -958,6 +963,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             "enabled": bool(row["enabled"]), "created_at": utc(row["created_at"]), "backends": backends,
             "runner_file_access": row["role"]=="operator" or bool(row["runner_file_access"]),
             "tool_runner_root": bool(row["tool_runner_root"]),
+            "tool_runner_ram_gib": row["tool_runner_ram_gib"],
             "runner_enabled": bool(row["runner_enabled"]),
             "runner_ram_gib": row["runner_ram_gib"],
             "runner_status": key_runner.status(db, row["owner_id"], row["runner_ram_gib"]) if row["runner_enabled"] else "disabled",
@@ -971,6 +977,8 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     async def save_runner_settings(owner_id, body):
         fields = body.model_fields_set
+        if "tool_runner_ram_gib" in fields:
+            await db.run("UPDATE clients SET tool_runner_ram_gib=? WHERE owner_id=?", (body.tool_runner_ram_gib, owner_id))
         if "tool_runner_root" in fields:
             await db.run("UPDATE clients SET tool_runner_root=? WHERE owner_id=?", (int(body.tool_runner_root), owner_id))
         if "runner_file_access" in fields:
@@ -993,7 +1001,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     async def key_row(owner_id):
         row = await db.one("""
-            SELECT owner_id, purpose, display_name, role, enabled, created_at, codex_access, antigravity_access, claude_access, runner_file_access, tool_runner_root, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network, token_ciphertext IS NOT NULL AS can_copy
+            SELECT owner_id, purpose, display_name, role, enabled, created_at, codex_access, antigravity_access, claude_access, runner_file_access, tool_runner_root, tool_runner_ram_gib, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network, token_ciphertext IS NOT NULL AS can_copy
             FROM clients WHERE owner_id=?
         """, (owner_id,))
         if row is None:
@@ -1234,7 +1242,7 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
     async def list_keys(_=ConsoleAdmin):
         async with db.lock:
             rows = await db.all("""
-                SELECT owner_id, purpose, display_name, role, enabled, created_at, codex_access, antigravity_access, claude_access, runner_file_access, tool_runner_root, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network, token_ciphertext IS NOT NULL AS can_copy
+                SELECT owner_id, purpose, display_name, role, enabled, created_at, codex_access, antigravity_access, claude_access, runner_file_access, tool_runner_root, tool_runner_ram_gib, runner_enabled, runner_ram_gib, runner_disk_gib, runner_external_network, token_ciphertext IS NOT NULL AS can_copy
                 FROM clients WHERE enabled=1 ORDER BY created_at DESC, owner_id
             """)
         return {"data": [key_summary(row) for row in rows]}
@@ -1358,6 +1366,21 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if not row["enabled"]:
             raise ApiError("key_edit_forbidden", 409)
         return await packages.load(db, owner_id)
+
+    @app.get("/v1/admin/keys/{owner_id}/memory-grants")
+    async def memory_grants(owner_id: str, _=ConsoleAdmin):
+        from . import tool_memory
+        async with db.lock:
+            return await tool_memory.settings(db, owner_id, await key_skills(owner_id))
+
+    @app.put("/v1/admin/keys/{owner_id}/memory-grants")
+    async def save_memory_grants(owner_id: str, body: dict, _=ConsoleAdmin):
+        from . import tool_memory
+        try:
+            async with db.tx():
+                return await tool_memory.settings(db, owner_id, await key_skills(owner_id), body)
+        except (SheetsMcpError, ServiceMemoryError) as exc:
+            raise ApiError(exc.code, 409 if exc.code == "memory_grants_conflict" else 422) from None
 
     def skill_files(entry, previous):
         files = [file.model_dump(exclude_none=True) for file in entry.files] if entry.files is not None else previous
@@ -3181,6 +3204,11 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         if shared_meta:
             friends_broker.publish(session_id, "sync", {"session_id": session_id})
         return result
+
+    @app.post("/v1/sessions/{session_id}/pin")
+    async def pin_session(session_id: str, body: SessionPin, who=Owner):
+        # Keep the same membership, origin and mobile-session checks as PATCH.
+        return await edit_session(session_id, Edit(pinned=body.pinned), who)
 
     @app.post("/v1/sessions/{session_id}/chat")
     async def chat(request: Request, session_id: str, body: Chat, who=Owner):

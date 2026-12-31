@@ -139,6 +139,28 @@ async def test_session_schedules(server):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("client", ["windows-native", "android-native", "web"])
+async def test_pin_cookie_clients_and_origin(server, client):
+    path = "https://test" + await session(server, name="Keep")
+    headers = {"Origin":"https://test", "X-Chat-Client":"web"}
+    if client != "web":
+        headers["X-Marui-Client"] = client
+    login = await server.post("https://test/v1/browser/login", headers=KEY | headers)
+    assert login.is_success
+    for verb, url in [(server.patch, path), (server.post, path+"/pin")]:
+        denied = await verb(url, headers=headers | {"Origin":"https://other"}, json={"pinned":True})
+        assert denied.status_code == 403 and denied.json()["error"]["code"] == "origin_forbidden"
+        assert (await verb(url, headers=OTHER, json={"pinned":True})).status_code == 404
+        for enabled in (True, False):
+            response = await verb(url, headers=headers, json={"pinned":enabled})
+            assert response.status_code == 200, response.text
+            assert bool(response.json()["pinned_at"]) == enabled
+            assert response.json()["name"] == "Keep"
+    for invalid in ({}, {"pinned": "false"}, {"pinned": True, "name": "change"}):
+        assert (await server.post(path+"/pin", headers=headers, json=invalid)).status_code == 422
+
+
+@pytest.mark.asyncio
 async def test_conversation_pins_are_saved_and_order_the_paginated_list(server):
     older = await session(server, model="test", name="Older")
     newer = await session(server, model="test", name="Newer")

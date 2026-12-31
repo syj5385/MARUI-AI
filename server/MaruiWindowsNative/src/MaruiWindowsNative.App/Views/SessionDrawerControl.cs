@@ -361,7 +361,7 @@ public sealed class SessionDrawerControl : Border
         if (CanSplit && sid != SessionId(_active)) Icon("split", "화면 분할", () => SplitSessionRequested?.Invoke(sid));
         string path = $"{GatewayClient.SessionsPath}/{sid}";
         Icon(pinned ? "pinned" : "pin", pinned ? "고정 해제" : "상단에 고정",
-            () => _ = Change(() => gateway.PatchAsync(path, Obj("pinned", !pinned))),
+            () => _ = Change(() => gateway.SetPinnedAsync(sid, !pinned)),
             pinned ? ThemeManager.ToBrush(_app.Theme.Current.Primary) : MainInk);
         Icon("tag", "태그", () => EditTags(sid));
         Icon("edit", "이름 변경", () => _ = RenameSessionAsync(sid, name));

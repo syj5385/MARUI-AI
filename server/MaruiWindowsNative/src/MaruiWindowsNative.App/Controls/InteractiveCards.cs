@@ -37,7 +37,7 @@ public sealed class ApprovalCardControl : Border
 
         stack.Children.Add(new TextBlock
         {
-            Text = title,
+            Text = title, TextWrapping = TextWrapping.Wrap,
             FontWeight = FontWeights.Bold,
             Foreground = ThemeManager.ToBrush(t.TextMain),
             FontSize = theme.Prefs.FontSize * 1.02
@@ -86,6 +86,23 @@ public sealed class ApprovalCardControl : Border
                 actions.Children.Add(MakePlainAction(label, t.Primary, () => _ = Decide(decision)));
             if (time) Offer("10분 연장", "extend_time");
             else if (vault) Offer("재승인하고 계속", "vault_renew");
+            else if (approval["execution"] is JsonObject execution)
+            {
+                bool temporary = Bool(approval, "temporary_secret") || approval["temporary_secret"] is JsonObject;
+                bool vaultAuto = !temporary && Bool(approval, "vault_auto_available");
+                bool toolAuto = !temporary && (!Bool(approval, "vault_confirmation") || Str(execution,"mode") != "auto");
+                if (toolAuto || vaultAuto)
+                {
+                    var hint = toolAuto ? "도구 자동 승인은 이 키의 일반 대화에서 같은 버전의 도구 실행에 적용됩니다. " : "";
+                    hint += vaultAuto ? "비밀값 자동 승인은 이 도구와 대상에 연결된 계정에 별도로 적용됩니다." :
+                        "비밀값 사용 승인은 별도입니다.";
+                    stack.Children.Add(new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap,
+                        Foreground = ThemeManager.ToBrush(t.TextMuted), Margin = new Thickness(0,6,0,6) });
+                }
+                Offer("이번만 허용", "allow");
+                if (toolAuto) Offer(vaultAuto ? "도구 자동 승인" : "자동 승인", "tool_auto");
+                if (vaultAuto) Offer("비밀값 자동 승인", "vault_auto");
+            }
             else if (approval["collision"] is JsonObject collision)
             {
                 var name = new TextBox { MaxLength = 48, ToolTip = "새 도구 이름" };

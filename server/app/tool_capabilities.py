@@ -11,7 +11,7 @@ SDK = {
     "gateway.network":"Direct outbound LAN/Internet access on any available Tool Runner. No protocol or destination filter. operation('gateway.network') -> {live:true}, mock {live:false} offline. For credentials declare secret_fields and target_field. General: binding=attachment or session for temporary fields, tool for permanent accounts. Read only declared fields locally using operation('gateway.secret',field=id)['value']. For video, check requests.tool_modules for av and PIL. Keep authentication and decoding in the tool, never log private URLs.",
     "gateway.preview":"content as Base64 JPEG, up to 60 fps in a live viewer. No model delivery.",
     "gateway.ai.infer": "Uses the configured auxiliary model, defaulting to the session model. Chat: text -> text, 5 calls per execution, 300s per call. No secrets. Service: once, automatic for scheduled execution, otherwise with approval.",
-    "gateway.runtime": "no arguments -> limits and declared SDK operations",
+    "gateway.runtime": "no arguments -> running job limits (memory_mib is the per-job key limit at admission, 1024–3072 MiB) and declared SDK operations",
     "gateway.progress": "current, optional title/next/completed/total -> published",
     "gateway.confirm": "question up to 1000 characters, optional choices (distinct strings) and optional fields [{id,label}], returns choice and inputs or approved, timeout 90s. Scheduled jobs auto-approve a bare question and reject interactive fields or choices. Use secure input for passwords.",
     "gateway.attachment": "name, content, optional encoding/purpose -> validated attachment for _attachments",
@@ -44,9 +44,17 @@ FILES = {
     "gateway.file.attach":"path, token -> stage regular workspace file (printable basename up to 180 characters, no leading dot or .marui.json). Check returned file for numbered duplicates.",
     "gateway.card":"name, actions [{id,label,tool_id,version,inputs:[{id,label,kind}]}] -> interactive attachment. attached=true confirms staging only. Chat already displays a final Markdown card. Use a dedicated card only when useful and never duplicate it. Let chat confirm display. Never repeat writes to refresh. Supports html, inline, stream and actions targeting Python or tool_id+version. Keep controls responsive. Inherit the card font, use rem/em and preserve input on marui-theme-change. Chat applies the user-selected maximum width and fits a single data-marui-content visual block. Keep all controls in a separate sibling data-marui-controls block at normal size. Each expandable preview has its own full screen and back controls. The Markdown answer stays inline. Use natural height without internal scrolling. Chat draws the outer frame. Never imitate the credential card or collect passwords.",
 }
+MEMORY = {
+    "gateway.memory.list": "No arguments -> items [{path,revision}] for existing list-granted documents.",
+    "gateway.memory.read": "path, optional character offset and expected_revision -> content (4096 chars), revision, next_offset or null.",
+    "gateway.memory.append": "path, content (include your own newline), optional expected_revision -> status, revision. Existing document only.",
+    "gateway.memory.create": "path, content starting with YAML description front matter -> status, revision. Missing document only.",
+    "gateway.memory.update": "path, content (full Markdown), expected_revision from read -> status, revision. Reload on conflict.",
+}
+SDK.update({k: v + " Private general chat only. Requires administrator grant per tool version, operation and exact knowledge/*.md path. No secrets. One write per path per job or card action." for k,v in MEMORY.items()})
 SDK.update(FILES)
 SDK.update(SQLITE)
-GENERAL=GENERAL.union(STATE,FILES,SQLITE,{"gateway.ai.infer"})
+GENERAL=GENERAL.union(MEMORY,STATE,FILES,SQLITE,{"gateway.ai.infer"})
 
 
 
@@ -136,7 +144,7 @@ async def operation(bound,name,args):
     from . import task_progress,tool_runtime
     b=bound.bridge
     if name=="gateway.runtime" and not args:
-        return {"network":direct(bound.permissions),"memory_mib":256,"tmp_mib":32,
+        return {"network":direct(bound.permissions),"memory_mib":1024,"tmp_mib":32,
                 "operations":sorted(bound.permissions.intersection(SDK))}
     if name=="gateway.attachment":
         tool_runtime.attachments({"_attachments":[args]})

@@ -7,22 +7,27 @@ import android.view.*;
 final class AttachmentMenu implements ViewTreeObserver.OnPreDrawListener {
     private final Chat chat;
     private final ViewGroup body;
-    private final View anchor, bar, media;
+    private final View main, bar, media;
+    private View anchor;
+    private String topic = "";
     private final Rect bounds = new Rect();
 
     AttachmentMenu(Chat chat) {
         this.chat = chat;
         body = chat.view.findViewById(R.id.chatBody);
-        anchor = body.findViewById(R.id.attach);
+        main = anchor = body.findViewById(R.id.attach);
         bar = body.findViewById(R.id.attachMenu);
         media = bar.findViewById(R.id.attachMedia);
-        anchor.setOnClickListener(v -> toggle());
+        main.setOnClickListener(v -> toggle(main, ""));
         media.setOnClickListener(v -> pick(true));
         bar.findViewById(R.id.attachFile).setOnClickListener(v -> pick(false));
     }
 
-    private void toggle() {
-        if (dismiss()) return;
+    void toggle(View source, String parent) {
+        boolean same = source == anchor;
+        if (dismiss() && same) return;
+        anchor = source;
+        topic = parent;
         chat.commands.dismiss();
         Appearance theme = chat.a.theme;
         theme.paint(bar);
@@ -55,6 +60,11 @@ final class AttachmentMenu implements ViewTreeObserver.OnPreDrawListener {
 
     @Override
     public boolean onPreDraw() {
+        if (!anchor.isShown() || !anchor.isAttachedToWindow() ||
+                (!topic.isEmpty() && !topic.equals(anchor.getTag(R.id.topicAttach)))) {
+            dismiss();
+            return true;
+        }
         anchor.getDrawingRect(bounds);
         body.offsetDescendantRectToMyCoords(anchor, bounds);
         bar.setX(Math.max(0, Math.min(bounds.left, body.getWidth() - bar.getWidth())));
@@ -64,7 +74,8 @@ final class AttachmentMenu implements ViewTreeObserver.OnPreDrawListener {
 
     private void pick(boolean photo) {
         if (photo && !media.isEnabled()) return;
-        if (dismiss()) chat.a.media.pick(chat, photo);
+        String destination = topic;
+        if (dismiss()) chat.a.media.pick(chat, photo, destination);
     }
 
     boolean dismiss() {
@@ -72,6 +83,8 @@ final class AttachmentMenu implements ViewTreeObserver.OnPreDrawListener {
         body.getViewTreeObserver().removeOnPreDrawListener(this);
         bar.setVisibility(View.GONE);
         anchor.setSelected(false);
+        anchor = main;
+        topic = "";
         return true;
     }
 

@@ -187,6 +187,7 @@ function showKeys(keys) {
     const badges = node("div", "badges", "");
     badges.append(node("span", key.enabled ? "badge active" : "badge revoked", key.enabled ? "사용 중" : "폐기됨"));
     for (const backend of key.backends) badges.append(node("span", "badge", backendNames[backend]));
+    if (key.enabled) badges.append(node("span", "badge", "Tool Runner · " + (key.tool_runner_ram_gib ?? 1) + " GiB"));
     if (key.enabled && key.runner_enabled) {
       const state = { ready: "적용됨", pending: "적용 대기", offline: "연결 대기", error: "적용 오류",
         capacity: "호스트 용량 초과", busy: "축소 대기", unmanaged: "컨트롤러 미설정" };
@@ -279,6 +280,7 @@ function showEdit(key) {
   el("edit-file-access").checked = key.runner_file_access;
   el("edit-file-access").disabled = key.role === "operator";
   edit.elements.runner_ram_gib.value = String(key.runner_ram_gib);
+  edit.elements.tool_runner_ram_gib.value = String(key.tool_runner_ram_gib ?? 1);
   el("edit-runner-disk").value = key.runner_disk_gib;
   el("edit-tool-root").checked = key.tool_runner_root;
   el("edit-runner-network").checked = key.runner_external_network;
@@ -365,6 +367,7 @@ issue.addEventListener("submit", (event) => {
       runner_enabled: el("issue-runner-enabled").checked,
       runner_file_access: el("issue-file-access").checked,
       runner_ram_gib: Number(issue.elements.runner_ram_gib.value),
+      tool_runner_ram_gib: Number(issue.elements.tool_runner_ram_gib.value),
       runner_disk_gib: el("issue-runner-disk").valueAsNumber,
       tool_runner_root: el("issue-tool-root").checked,
       runner_external_network: el("issue-runner-network").checked,
@@ -398,6 +401,7 @@ edit.addEventListener("submit", (event) => {
       runner_enabled: el("edit-runner-enabled").checked,
       runner_file_access: el("edit-file-access").checked,
       runner_ram_gib: Number(edit.elements.runner_ram_gib.value),
+      tool_runner_ram_gib: Number(edit.elements.tool_runner_ram_gib.value),
       runner_disk_gib: el("edit-runner-disk").valueAsNumber,
       tool_runner_root: el("edit-tool-root").checked,
       runner_external_network: el("edit-runner-network").checked,
@@ -538,6 +542,62 @@ async function showSdk(key) {
     if(!active())return;
     requests.replaceChildren();
 
+    const url="/keys/"+owner+"/memory-grants";
+    try {
+      const {tools, grants, revision}=await api(url);
+      if(!active())return;
+      const labels={list:"목록", read:"읽기", create:"생성", append:"추가", update:"수정"};
+      requests.append(node("strong","","기억문서 권한"),
+        node("p","","개인 일반 대화에서 사용할 파일과 작업을 지정하세요. 신뢰하는 도구에만 허용하세요. 도구 버전이 바뀌면 다시 설정해야 합니다."));
+      if(!tools.length)requests.append(node("p","","기억문서 SDK를 선언한 도구가 없습니다."));
+      const valid=grants.filter(g=>tools.some(t=>t.tool_id===g.tool_id && t.version===g.version));
+      async function save(next){
+        try {await api(url,"PUT",{revision,grants:next});}
+        catch(e){
+          throw new Error("권한을 저장하지 못했습니다. 중복 경로와 knowledge/ 아래의 .md 파일명을 확인하고, 버전이 변경됐다면 다시 열어 주세요.");
+        }
+        if(active()) message("sdk-status","기억문서 권한을 저장했습니다.");
+      }
+      if(valid.length!==grants.length){
+        const stale=node("div","","이전 버전의 비활성 권한 "+(grants.length-valid.length)+"개");
+        stale.append(control("이전 권한 지우기","remove",()=>save(valid)));
+        requests.append(stale);
+      }
+      for(const tool of tools){
+        const group=node("details","memory-tool","");
+        group.append(node("summary","",tool.name+" · "+tool.version.slice(0,10)));
+        function add(grant){
+          const row=node("div","memory-path","");
+          const path=node("input","","");
+          path.placeholder="knowledge/운동기록.md";
+          path.setAttribute("aria-label","기억문서 경로");
+          path.maxLength=240;
+          path.value=grant?.path||"";
+          row.append(path);
+          const fields=tool.operations.map(op=>{
+            const label=node("label","","");
+            const box=node("input","","");
+            box.type="checkbox";box.value=op;
+            box.checked=grant?.operations.includes(op)||false;
+            label.append(box,labels[op.split(".").pop()]);
+            row.append(label);
+            return box;
+          });
+          const rest=valid.filter(g=>g!==grant);
+          row.append(control("파일 권한 저장","check",async()=>{
+            const operations=fields.filter(b=>b.checked).map(b=>b.value);
+            if(!operations.length||!path.value.trim())throw new Error("경로를 입력하고 작업을 선택하세요.");
+            await save([...rest,{tool_id:tool.tool_id,version:tool.version,path:path.value.trim(),operations}]);
+          }));
+          if(grant)row.append(control("파일 권한 해제","remove",()=>save(rest)));
+          group.append(row);
+        }
+        for(const grant of valid.filter(g=>g.tool_id===tool.tool_id))add(grant);
+        add(null);
+        requests.append(group);
+      }
+    }catch(e){report(e);}
+    if(!active())return;
     const management=el("sdk-admin");
     management.replaceChildren();
     try{

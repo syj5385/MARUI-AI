@@ -1,5 +1,9 @@
 # 마루이 · Windows 네이티브 채팅 (`MaruiWindowsNative`)
 
+Use + on the left of a timeline reply to attach photos or files. Each thread keeps its own draft, separate from new topics. Select a pending file’s remove control to detach it. Incoming AI replies keep the current editor active.
+
+In Settings → 채팅창, adjust AI 답변 줄간격 and 사용자 요청 줄간격 independently from 90% to 160%. Each device saves its own values. 줄간격 초기화 restores both to 100%. Conversation pinning uses the dedicated Gateway pin action on updated servers. On eligible execution cards, 자동 승인 saves future tool approval. 비밀값 자동 승인 is a separate decision for the account link. Temporary secrets remain single-use.
+
 When linking a vault account, choose manual (default), conditional or automatic secret approval. Automatic approval applies to future uses of the link. Tool execution approval is separate. Temporary secrets have no persistent policy. The drawer’s outlined new chat button follows the active theme.
 
 Timeline follow-up questions use a theme-colored line. After secure input, the answer continues under the same topic without an extra user question. Clarification replies stay in that topic. Windows shows the Marui icon and name, animated dots, elapsed time and the current step until the run finishes.
@@ -31,6 +35,7 @@ Timeline follow-up questions use a theme-colored line. After secure input, the a
 
 - 예약 및 자동 메시지 opens four pages. Use 저장 for execution preferences. Alert switches save immediately. Enter quiet hours in Korean time (HH:mm) and press Enter or leave the field. If saving fails, select 다시 시도. Expand an active or paused schedule with a notification preference to change 실행 결과 알림 for that schedule. PC reception and test delivery are local. Review the selected Runner file, update permission and any follow-up steps before saving a tool schedule.
 
+- Select a skill to open its aligned file list. Open a file to rename or delete it. Use 스킬 저장 in the footer to commit edits. Both ZIP actions export the saved version.
 - Scroll the seven skill tabs horizontally. Use the plus icon to create or import a skill. Open files for preview, then use the pencil to edit. Search Gateway SDK by namespace and select a function to inspect its contract.
 
 - Secret 및 Key opens 비밀값 목록, 도구 연결 관리 and 사용 현황. Select links to detach or change approval policy. Check the affected schedules before saving. The host window requests capture protection during secret entry.
