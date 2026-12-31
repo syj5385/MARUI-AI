@@ -170,6 +170,6 @@ iscc installer/MaruiWindowsNative.iss
 GitHub Actions(`.github/workflows/pr-check.yml`, `.github/workflows/windows-build.yml`)의 `windows-latest` 러너에서도 동일한 테스트·빌드·설치 `.exe` 아티팩트 생성을 자동으로 검증합니다.
 
 
-### Memory approvals
+### Skill access to memory
 
-In private chat, review the skill and target path before choosing 이번만 허용, 항상 승인 or 취소. Update and delete have separate decisions. Always applies to that operation across the skill's permitted files until revoked or the skill changes. A changed skill requires renewed trust. Use /keys → 도구 연결 관리 to review or revoke permissions.
+In private general chat, installed skills can use declared memory operations across this key’s ordinary memory folders, including folders excluded from search. This includes file creation, reading, appending, editing and deletion. Previous path restrictions no longer apply. No separate memory approval is required on first use or after edits. Review network-enabled tools before connecting them because they can send documents externally.

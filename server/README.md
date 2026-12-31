@@ -1135,11 +1135,7 @@ Android 네이티브 앱의 설정에서 앱 알림, SMS와 MMS 텍스트 수집
 
 ### Private knowledge in library tools
 
-In /keys → 도구 연결 관리, enable 스킬 신뢰 only for reviewed skills. It authorizes all declared list, read, mkdir, create and append calls across ordinary memory folders. This includes folders excluded from search. A network-capable tool can transmit what it reads. Update and delete have independent chat approvals. The key administrator may preapprove updates or revoke saved approvals. Editing the skill resets its permissions. Previously trusted skills ask again before access.
-
-For narrower access, leave trust off, expand the tool, enter an exact path such as `knowledge/운동기록.md` or a recursive folder such as `meetings/`, select operations and press the check icon. Grants bind the key and tool version. Recheck them after code changes. Grant append alone for an existing log. Reading exposes the file to the tool, including tools capable of network access. No grants are installed by default.
-
-For new minutes, grant create on `meetings/` once. The tool can save content directly to new files such as `meetings/2026/12/31.md` without registering each one. Grant mkdir to create empty folders. Delete requires separate consent and a current revision from read or list. Custom folders join long-term memory search by default.
+In private general chat, installed skills can use declared memory operations across this key’s ordinary memory folders, including folders excluded from search. This includes file creation, reading, appending, editing and deletion. Previous path restrictions no longer apply. No separate memory approval is required on first use or after edits. Review network-enabled tools before connecting them because they can send documents externally.
 
 In 설정 → 대화 세션 → 개인화 Rule → 장기기억 검색 폴더, turn off a folder to exclude it and future descendants from automatic recall and model discovery. Turning it back on preserves prior choices for its subfolders. Each key shares this setting across web, Android and Windows. Direct document opening and editing still work. This preference does not erase chat history or revoke SDK permissions.
 

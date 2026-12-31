@@ -107,10 +107,6 @@ public partial class ChatPaneControl : UserControl
         _app = app;
         InitializeComponent();
 
-        var consentTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
-        consentTimer.Tick += async (_, _) => await PollMemoryConsent();
-        Loaded += (_, _) => consentTimer.Start();
-        Unloaded += (_, _) => consentTimer.Stop();
         TrackComposition(PromptBox);
         PhotoItem.Content = AppIcon.Label("photo", "사진·동영상");
         FileItem.Content = AppIcon.Label("document", "모든 파일");
@@ -239,7 +235,6 @@ public partial class ChatPaneControl : UserControl
         _progress.Clear();
         _expandedHistory.Clear();
         _jobs.Clear();
-        ShowMemoryConsent([]);
         _currentSession = new JsonObject();
         _sending = false;
         _sessionDrafts.Clear();
@@ -341,7 +336,6 @@ public partial class ChatPaneControl : UserControl
             DisposeCards();
             _turns.Clear();
             _jobs.Clear();
-            ShowMemoryConsent([]);
             TranscriptHost.Children.Clear();
             _workHistoryByTurn.Clear();
             _progress.Clear();
@@ -387,7 +381,6 @@ public partial class ChatPaneControl : UserControl
             _jobs = jobs;
             SwitchDraft(sessionId);
             _currentSession = session;
-            ShowMemoryConsent(jobs);
             bool isShared = session["shared"] is JsonObject;
             SilentBtn.Visibility = isShared ? Visibility.Visible : Visibility.Collapsed;
             if (!isShared) _silentMode = false;

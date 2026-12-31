@@ -157,40 +157,6 @@ public class ConversationTest {
     }
 
     @Test
-    public void memoryReviewInChat() throws Exception {
-        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
-            MainActivity a = controller.get();
-            Fake f = new Fake() {
-                @Override JSONObject request(String path, String method, Object body, String key) throws Exception {
-                    if (path.endsWith("/tool-jobs/mem/answer")) {
-                        clarificationReply = (JSONObject)body;
-                        return obj("accepted",true);
-                    }
-                    return super.request(path,method,body,key);
-                }
-            };
-            a.api = f;
-            a.account = a.getSharedPreferences("demo",0);
-            a.connected = true;
-            a.models.add(f.model);
-            a.findViewById(R.id.login).setVisibility(View.GONE);
-            a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
-            Chat c = a.primary;
-            c.open(second);
-            await(() -> second.equals(c.sid()) && c.send.isEnabled());
-            c.transcript.upsert(obj("turn_id","saved","status","completed","message",obj("content","회의록")), true);
-            JSONObject q = obj("kind","memory_consent","id","check","question","기억문서 수정 승인",
-                    "choices",new JSONArray().put("이번만 허용").put("항상 승인").put("취소"));
-            c.transcript.jobs(List.of(obj("job_id","mem","turn_id","saved","status","running","question",q)));
-            await(() -> CardTest.find(c.list, "항상 승인") != null);
-            assertNotNull(CardTest.find(c.list,"취소"));
-            CardTest.find(c.list,"이번만 허용").performClick();
-            await(() -> f.clarificationReply != null);
-            assertEquals("이번만 허용", str(f.clarificationReply,"choice"));
-        }
-    }
-
-    @Test
     public void clarificationInChat() throws Exception {
         try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity a = controller.get();

@@ -31,10 +31,8 @@ def validate_prompt(args):
     return {"id":uuid.uuid4().hex,"question":question,"choices":choices,"fields":fields,"expires":time.time()+90}
 
 
-async def ask(runtime,j,args, *, memory_consent=False):
+async def ask(runtime,j,args):
     prompt=validate_prompt(args)
-    if memory_consent:
-        prompt["kind"]="memory_consent"
     from .approvals import scheduled_turn
     async with runtime.db.lock:
         scheduled = (j.get("request_id","").startswith("scheduled:") or

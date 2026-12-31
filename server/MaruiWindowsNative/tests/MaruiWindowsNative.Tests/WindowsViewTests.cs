@@ -31,14 +31,6 @@ public class WindowsViewTests
     {
         public TaskCompletionSource<HttpResponseMessage> Final { get; } = new();
 
-        public string? MemoryAnswer { get; private set; }
-
-        private async Task<HttpResponseMessage> AnswerMemory(HttpRequestMessage request, CancellationToken ct)
-        {
-            MemoryAnswer = Str(ParseObject(await request.Content!.ReadAsStringAsync(ct)), "choice");
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
-        }
-
         public string? CreatedStyle { get; private set; }
         public bool? RequestedIntent { get; private set; }
 
@@ -118,7 +110,6 @@ public class WindowsViewTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            if (request.RequestUri!.AbsolutePath == "/v1/sessions/demo/tool-jobs/mem/answer") return AnswerMemory(request,ct);
             if (request.RequestUri!.AbsolutePath == "/v1/sessions/thread/chat") return FollowUp(request,ct);
             if (request.RequestUri!.AbsolutePath == "/v1/sessions/demo/turns/test/approvals/sample") return Approve(request,ct);
             if (request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath == "/v1/sessions/demo/schedules/plan1/notification")
@@ -176,7 +167,6 @@ public class WindowsViewTests
                     ]}
                     """,
                 "/v1/sessions/demo" => """{"session_id":"demo","pending_turns":[{"turn_id":"live","status":"running","input":{"content":"새 질문"}}]}""",
-                "/v1/sessions/demo/tool-jobs" when MemoryAnswer is null => """{"jobs":[{"job_id":"job1","turn_id":"old","status":"completed","name":"데이터 집계","result":"완료"},{"job_id":"mem","turn_id":"old","status":"running","question":{"id":"review","kind":"memory_consent","question":"기억문서 수정 승인 · 회의 정리\n대상 meetings/notes.md","choices":["이번만 허용","항상 승인","취소"]}}]}""",
                 "/v1/sessions/demo/tool-jobs" => """{"jobs":[{"job_id":"job1","turn_id":"old","status":"completed","name":"데이터 집계","result":"완료"}]}""",
                 "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","created_at":"2026-01-01T00:00:00Z","completed_at":"2026-01-01T00:01:00Z","intent_chip":{"title":"저장된 요청","keywords":["오늘","일정"]},"status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문","attachments":[{"name":"사진.jpg","kind":"image","url":"/photo"},{"name":"문서.pdf","kind":"file","url":"/pdf"}]}}]}""",
                 "/v1/sessions/demo/turns/live/events" => """
@@ -373,14 +363,6 @@ public class WindowsViewTests
             Assert.True(load.IsCompletedSuccessfully);
             Assert.Contains(Find<RichTextBox>(chat), r =>
                 new TextRange(r.Document.ContentStart, r.Document.ContentEnd).Text.Trim() == "생성 중");
-            var consentPanel = (StackPanel)chat.FindName("ConsentList");
-            var consentButtons = Find<Button>(consentPanel).ToList();
-            Assert.Equal(new[]{"이번만 허용","항상 승인","취소"}, consentButtons.Select(b=>b.Content as string));
-            Snapshot(panel,"memory-consent");
-            consentButtons[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Flush();
-            Assert.Equal("항상 승인",handler.MemoryAnswer);
-            Assert.Empty(Find<Button>(consentPanel));
             var live = Assert.Single(Find<LiveProgress>(chat));
             Assert.Contains(Find<TextBlock>(chat),b=>b.Text=="마루이");
             Assert.Equal(3,Find<System.Windows.Shapes.Ellipse>(live).Count());

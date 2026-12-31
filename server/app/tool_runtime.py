@@ -120,7 +120,6 @@ class Runtime:
         self.first_use_locks = WeakValueDictionary()
         self.live_media = {}
         self.questions, self.progress, self.inferences = {}, {}, {}
-        self.memory_once = {}
         self.viewers = {}
         self.stream_reviews = {}
         self.deferred = {}
@@ -436,7 +435,6 @@ class Runtime:
             self.callbacks.pop(jid,None)
             self.progress.pop(jid,None)
             self.inferences.pop(jid,None)
-            self.memory_once.pop(jid,None)
         if jid in self.viewers and jid not in self.deferred:
             self.viewers.pop(jid,None)
             self.callbacks.pop(jid,None)
@@ -647,9 +645,6 @@ class Runtime:
                             sdk_blocked=True
                         reply={"ok":True,"value":value}
                     except SheetsMcpError as exc:
-                        if op["operation"] in tool_capabilities.MEMORY and exc.code in ("memory_approval_denied","approval_changed"):
-                            # A cancelled review must not be retried or reported as a successful write.
-                            raise
                         sdk_blocked=True
                         reply={"ok":False,"error":exc.code}
                     await self.api("POST",path+"/send",{"sequence":sequence,"value":reply})
@@ -683,7 +678,6 @@ class Runtime:
         # A timeout hands off the existing job. Cancelling wait() would cancel the job.
         deadline=time.monotonic() + (CHAT_WAIT_SECONDS if brief else 12)
         detached=False
-        consent=False
         try:
             while True:
                 if signal.is_set():
@@ -712,9 +706,7 @@ class Runtime:
                         await self.db.run("UPDATE tool_jobs SET result=NULL WHERE job_id=?",(jid,))
                     return result
                 remaining=deadline-time.monotonic()
-                pending = self.questions.get(jid)
-                consent = pending and pending[0].get("kind") == "memory_consent"
-                if (detach or brief) and (remaining<=0 or consent):
+                if (detach or brief) and remaining<=0:
                     async with self.db.tx():
                         if signal.is_set():
                             raise SheetsMcpError("cancelled")
@@ -722,9 +714,7 @@ class Runtime:
                             WHERE job_id=? AND owner_id=? AND finished IS NULL AND cancel=0""",(jid,owner)))
                     if detached:
                         receipt={"background":True,"job_id":jid,"status":j["status"]}
-                        if consent:
-                            receipt["message"]="대화창에서 기억문서 승인을 기다리고 있습니다. 다시 제출하지 마세요."
-                        elif brief:
+                        if brief:
                             receipt["message"]="Accepted, not yet completed. Check the job card. Do not resubmit."
                         return receipt
                     # Completion won the race. Read its final result on the next iteration.
@@ -733,9 +723,6 @@ class Runtime:
                     continue
                 await asyncio.sleep(min(.1,remaining) if detach or brief else .1)
         finally:
-            # The controller still needs the live bridge to deliver an approval
-            # and finish the card. done() releases it once that job ends.
-            if not (detached and consent):
-                self.callbacks.pop(jid,None)
+            self.callbacks.pop(jid,None)
             if not detached:
                 await self.cancel(owner,jid)
