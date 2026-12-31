@@ -168,7 +168,7 @@ Gateway DB의 `tool_records` 테이블을 사용하며 다음과 같은 제한�
 
 ### ⑪ Private knowledge — `gateway.memory.*`
 
-Use installed library tools in private general chats only. Declare each operation in scripts.json, test with synthetic mocks and configure access in /keys → 도구 연결 관리. Trust a reviewed skill for list, read, mkdir, create and append across all general data folders, or grant only an exact file or recursive folder such as `meetings/`. Update and delete each require separate chat consent. Never retry pending operations. Editing the skill invalidates permissions, including saved consent. Do not grant read, update or delete to a create-only tool. Use custom data folders or knowledge/. Root documents, instructions/, preferences/, memory/ and internal storage are excluded. Neither session scripts nor scheduled jobs are supported. Keep passwords and tokens out of documents.
+In private general chat, installed skills can use declared memory operations across this key’s ordinary memory folders, including folders excluded from search. This includes file creation, reading, appending, editing and deletion. Previous path restrictions no longer apply. No separate memory approval is required on first use or after edits. Review network-enabled tools before connecting them because they can send documents externally. Declare only necessary operations in scripts.json and test with synthetic mocks. Use custom data folders or knowledge/. Root documents, instructions/, preferences/, memory/ and internal storage are excluded. Neither session scripts nor scheduled jobs are supported. Keep passwords and tokens out of documents.
 
 | Operation | Arguments and result |
 |---|---|

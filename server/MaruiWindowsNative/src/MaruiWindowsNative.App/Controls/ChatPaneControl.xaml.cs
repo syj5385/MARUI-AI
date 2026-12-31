@@ -17,6 +17,7 @@ public partial class ChatPaneControl : UserControl
 {
     private readonly App _app;
     private readonly List<JsonObject> _turns = new();
+    private ClarificationControl? _clarification;
     private readonly List<LocalAttachment> _pendingFiles = new();
     private readonly Dictionary<string,List<LocalAttachment>> _replyFiles = new(StringComparer.Ordinal);
 
@@ -49,8 +50,13 @@ public partial class ChatPaneControl : UserControl
     private readonly List<FrameworkElement> _sizedItems = new();
     private readonly List<(Grid Topic, Border Chip, Border Mark)> _headers = new();
     private bool _topicOpen;
-    private bool TopicMode => _currentSession["shared"] is not JsonObject &&
-        Str(_currentSession, "chat_style", CurrentSessionId.Length == 0 ? "original" : _app.Prefs.LegacyChatStyle) == "intent";
+    private bool TopicMode => UsesTopics(_currentSession);
+    private bool UsesTopics(JsonObject session) => session["shared"] is not JsonObject &&
+        Str(session, "chat_style", SessionId(session).Length == 0 ? "original" : _app.Prefs.LegacyChatStyle) == "intent";
+    private int _setupRows;
+    private string _olderCursor = "";
+    private bool _loadingEarlier;
+    private bool _historyTopics;
     private bool AtEnd => ChatScroll.ScrollableHeight - ChatScroll.VerticalOffset < 4;
 
     private JsonObject _currentSession = new();
@@ -102,10 +108,6 @@ public partial class ChatPaneControl : UserControl
         _app = app;
         InitializeComponent();
 
-        var consentTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
-        consentTimer.Tick += async (_, _) => await PollMemoryConsent();
-        Loaded += (_, _) => consentTimer.Start();
-        Unloaded += (_, _) => consentTimer.Stop();
         TrackComposition(PromptBox);
         PhotoItem.Content = AppIcon.Label("photo", "사진·동영상");
         FileItem.Content = AppIcon.Label("document", "모든 파일");
@@ -128,7 +130,10 @@ public partial class ChatPaneControl : UserControl
             if (e.OriginalSource != ChatScroll) return;
             if (!_followingEnd && e.VerticalChange != 0 && e.ExtentHeightChange == 0 &&
                 e.ViewportHeightChange == 0)
+            {
                 ReadingScrolled?.Invoke(e.VerticalChange, e.VerticalOffset);
+                if (e.VerticalChange < 0 && e.VerticalOffset <= 96) _ = LoadEarlierAsync();
+            }
             PinHeaders();
         };
         TranscriptHost.SizeChanged += (_, _) => PinHeaders();
@@ -151,7 +156,7 @@ public partial class ChatPaneControl : UserControl
     // wheel events even when there is no vertical range for them to scroll.
     private void RouteTranscriptWheel(object sender, MouseWheelEventArgs e)
     {
-        if (e.Handled || e.Delta == 0 || ChatScroll.ScrollableHeight <= 0 || Keyboard.Modifiers != ModifierKeys.None) return;
+        if (e.Handled || e.Delta == 0 || Keyboard.Modifiers != ModifierKeys.None) return;
         var node = e.OriginalSource as DependencyObject;
         while (node != null && node != ChatScroll)
         {
@@ -160,6 +165,8 @@ public partial class ChatPaneControl : UserControl
             node = node is Visual or System.Windows.Media.Media3D.Visual3D
                 ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
         }
+        if (e.Delta > 0 && ChatScroll.VerticalOffset <= 96) _ = LoadEarlierAsync();
+        if (ChatScroll.ScrollableHeight <= 0) return;
         var lines = SystemParameters.WheelScrollLines;
         var step = lines < 0 ? ChatScroll.ViewportHeight : lines * 16d;
         ChatScroll.ScrollToVerticalOffset(ChatScroll.VerticalOffset - step * e.Delta / 120d);
@@ -210,6 +217,8 @@ public partial class ChatPaneControl : UserControl
 
     public void ResetLogin()
     {
+        _olderCursor = "";
+        _loadingEarlier = false;
         ++_loadGeneration;
         StopAllStreams();
         DisposeCards();
@@ -227,7 +236,6 @@ public partial class ChatPaneControl : UserControl
         _progress.Clear();
         _expandedHistory.Clear();
         _jobs.Clear();
-        ShowMemoryConsent([]);
         _currentSession = new JsonObject();
         _sending = false;
         _sessionDrafts.Clear();
@@ -319,6 +327,8 @@ public partial class ChatPaneControl : UserControl
     private async Task OpenSessionAsync(string sessionId, string newChatStyle, int? destination)
     {
         int gen = ++_loadGeneration;
+        _olderCursor = "";
+        _loadingEarlier = false;
         bool same = !string.IsNullOrWhiteSpace(sessionId) && sessionId == CurrentSessionId;
         bool follow = !same || AtEnd;
         if (!same)
@@ -326,8 +336,8 @@ public partial class ChatPaneControl : UserControl
             StopAllStreams();
             DisposeCards();
             _turns.Clear();
+            _clarification = null;
             _jobs.Clear();
-            ShowMemoryConsent([]);
             TranscriptHost.Children.Clear();
             _workHistoryByTurn.Clear();
             _progress.Clear();
@@ -360,7 +370,7 @@ public partial class ChatPaneControl : UserControl
             var gateway = _app.Gateway;
             var session = await gateway.GetAsync($"{GatewayClient.SessionsPath}/{sessionId}");
             if (gen != _loadGeneration) return;
-            var history = await ConversationData.HistoryAsync(gateway, sessionId, session);
+            var history = await ConversationData.HistoryAsync(gateway, sessionId, session, UsesTopics(session));
             if (gen != _loadGeneration) return;
 
             var jobs = new List<JsonObject>();
@@ -373,7 +383,6 @@ public partial class ChatPaneControl : UserControl
             _jobs = jobs;
             SwitchDraft(sessionId);
             _currentSession = session;
-            ShowMemoryConsent(jobs);
             bool isShared = session["shared"] is JsonObject;
             SilentBtn.Visibility = isShared ? Visibility.Visible : Visibility.Collapsed;
             if (!isShared) _silentMode = false;
@@ -390,7 +399,9 @@ public partial class ChatPaneControl : UserControl
             UpdateModelButtonLabel();
 
             _turns.Clear();
-            _turns.AddRange(history);
+            _historyTopics = UsesTopics(session);
+            _olderCursor = history.Cursor;
+            _turns.AddRange(history.Turns);
 
             HomeOverlay.Visibility = _turns.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             RenderHomeOverlay();
@@ -409,6 +420,42 @@ public partial class ChatPaneControl : UserControl
             if (gen != _loadGeneration) return;
             SetComposerStatus("대화 불러오기 실패: " + ex.Message);
         }
+    }
+
+    private async Task LoadEarlierAsync()
+    {
+        if (_loadingEarlier || _olderCursor.Length == 0 || CurrentSessionId.Length == 0) return;
+        int generation = _loadGeneration;
+        _loadingEarlier = true;
+        try
+        {
+            var page = await ConversationData.HistoryAsync(_app.Gateway, CurrentSessionId,
+                _currentSession, _historyTopics, _olderCursor);
+            if (generation != _loadGeneration) return;
+            var seen = _turns.Select(t=>Str(t,"turn_id")).ToHashSet(StringComparer.Ordinal);
+            var older = page.Turns.Where(t=>seen.Add(Str(t,"turn_id"))).ToList();
+            _olderCursor = page.Cursor;
+            if (older.Count == 0) return;
+            if (_turns.Count == 0)
+            {
+                _turns.AddRange(older);
+                RefreshView();
+                return;
+            }
+            // Keep existing editors, selections and live WebViews attached.
+            var offset = ChatScroll.VerticalOffset;
+            var height = TranscriptHost.ActualHeight;
+            _turns.InsertRange(0, older);
+            if (_historyTopics) RenderIntentTimeline(null,older);
+            else RenderOriginalTimeline(older);
+            ChatScroll.UpdateLayout();
+            ChatScroll.ScrollToVerticalOffset(offset + TranscriptHost.ActualHeight - height);
+        }
+        catch (Exception ex)
+        {
+            if (generation == _loadGeneration) NoticeRequested?.Invoke("이전 대화 불러오기 실패 · " + ex.Message);
+        }
+        finally { if (generation == _loadGeneration) _loadingEarlier = false; }
     }
 
     public void RefreshView()
@@ -430,6 +477,9 @@ public partial class ChatPaneControl : UserControl
             return;
         }
         var selection = active.Value?.Bookmark();
+        if (_clarification?.Parent is Panel oldHost) oldHost.Children.Remove(_clarification);
+        if (_clarification != null && (_turns.Count == 0 || _clarification.Tag as string != Str(_turns[^1], "turn_id")))
+            _clarification = null;
         // Keep the live WebView and its unsaved form state across restyles.
         foreach (var card in _htmlCards.Values)
             if (card.Parent is Panel parent) parent.Children.Remove(card);
@@ -481,7 +531,9 @@ public partial class ChatPaneControl : UserControl
         HomeOverlay.Visibility = Visibility.Collapsed;
         FirstSetupHost.Children.Clear();
 
+        int beforeSetup = TranscriptHost.Children.Count;
         RenderSetup(TranscriptHost);
+        _setupRows = TranscriptHost.Children.Count - beforeSetup;
         if (intentMode)
             RenderIntentTimeline(editing);
         else
@@ -662,18 +714,20 @@ public partial class ChatPaneControl : UserControl
         dialog.ShowDialog();
     }
 
-    private void RenderOriginalTimeline()
+    private void RenderOriginalTimeline(List<JsonObject>? older = null)
     {
         double maxBubbleW = ContentLimit;
 
-        foreach (var turn in _turns)
+        int index = _setupRows;
+        foreach (var turn in older ?? _turns)
         {
             var container = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(0, 0, 0, 14) };
             if (turn["input"] is JsonObject) container.Children.Add(BuildUserBubble(turn));
             if (!Bool(turn, "human_only"))
                 container.Children.Add(IntentTimelineGrouper.IsFailed(turn)
                     ? BuildFailureBar(turn) : BuildAssistantArea(turn, maxBubbleW, isFollowUp: false));
-            TranscriptHost.Children.Add(container);
+            if (older == null) TranscriptHost.Children.Add(container);
+            else TranscriptHost.Children.Insert(index++,container);
         }
     }
 
@@ -774,11 +828,12 @@ public partial class ChatPaneControl : UserControl
         panel.Visibility = panel.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void RenderIntentTimeline(TopicRow? editing)
+    private void RenderIntentTimeline(TopicRow? editing, List<JsonObject>? older = null)
     {
         var t = _app.Theme.Current;
         var dismissed = _app.Prefs.GetDismissedTurns();
-        var groups = IntentTimelineGrouper.GroupTurns(_turns, dismissed);
+        int insertAt = _setupRows;
+        var groups = IntentTimelineGrouper.GroupTurns(older ?? _turns, dismissed);
         double maxW = ContentLimit;
         var chipColor = RgbColor.Parse(_app.Prefs.ChipColor);
         var ink = ThemeCatalog.CalculateLuminance(chipColor) > .18 ? Brushes.Black : Brushes.White;
@@ -940,7 +995,8 @@ public partial class ChatPaneControl : UserControl
             }
 
             PaintChip();
-            if (topicGrid == editing) editing = null;
+            if (older != null) TranscriptHost.Children.Insert(insertAt++,topicGrid);
+            else if (topicGrid == editing) editing = null;
             else if (editing != null) TranscriptHost.Children.Insert(TranscriptHost.Children.IndexOf(editing), topicGrid);
             else TranscriptHost.Children.Add(topicGrid);
         }
@@ -1430,7 +1486,10 @@ public partial class ChatPaneControl : UserControl
                 Foreground = ThemeManager.ToBrush(t.TextMuted), Margin = new Thickness(0, 8, 0, 8) });
         bool running = IsRunning(turn);
         var output = ConversationData.Message(turn);
-        var assistantText = ConversationData.Answer(turn);
+        var clar = output["clarification"] as JsonObject ?? Child(turn, "clarification");
+        bool asking = clar.Count > 0 && Str(turn, "status") == "completed"
+            && Str(clar, "status", "pending") == "pending" && _turns.LastOrDefault() == turn;
+        var assistantText = asking ? "" : ConversationData.Answer(turn);
         if (running && _streamPartials.TryGetValue(tid, out var sb) && sb.Length > 0)
             assistantText = sb.ToString();
 
@@ -1529,7 +1588,7 @@ public partial class ChatPaneControl : UserControl
                     Padding = new Thickness(0, 2, 0, 2), HorizontalContentAlignment = HorizontalAlignment.Left };
                 string status = Str(turn, "status") switch
                 {
-                    "completed" when Child(turn, "message")["clarification"] is not null => "• 작업 · 확인 대기",
+                    "completed" when asking => "• 작업 · 확인 대기",
                     "completed" => "✓ 작업 · 완료", "cancelled" => "• 작업 · 취소", "timed_out" => "⚠ 작업 · 시간 초과",
                     _ => "⚠ 작업 · 처리 실패"
                 };
@@ -1571,7 +1630,8 @@ public partial class ChatPaneControl : UserControl
         foreach (var art in artifacts)
         {
             var previewKind = Str(art, "preview");
-            if (previewKind == "interactive" && !Bool(art, "inline"))
+            bool separate = Str(art, "name") == "secure-input.marui.json" || Bool(art, "tool_stream");
+            if (previewKind == "interactive" && !Bool(art, "inline") && separate)
             {
                 var sid = CurrentSessionId;
                 var gateway = _app.Gateway;
@@ -1579,12 +1639,16 @@ public partial class ChatPaneControl : UserControl
                     () => sid == CurrentSessionId && gateway == _app.Gateway
                         ? OpenSessionAsync(sid) : Task.CompletedTask));
             }
-            if (previewKind is "html" or "ui" || (previewKind == "interactive" && Bool(art, "preview_has_html")))
+            if (previewKind is "html" or "ui" || (previewKind == "interactive" && (!separate || Bool(art, "preview_has_html"))))
             {
                 var key = (tid, Str(art, "url"), cardIndex++);
                 if (!_htmlCards.TryGetValue(key, out var htmlCard))
                 {
-                    htmlCard = new HtmlCardControl(_app.Gateway, _app.Theme, art, cardIndex == 1 ? downloadFiles : null);
+                    var sid = CurrentSessionId;
+                    var gateway = _app.Gateway;
+                    htmlCard = new HtmlCardControl(gateway, _app.Theme, art, cardIndex == 1 ? downloadFiles : null,
+                        folded: !separate, refresh: () => sid == CurrentSessionId && gateway == _app.Gateway
+                            ? OpenSessionAsync(sid) : Task.CompletedTask);
                     htmlCard.NoticeRequested += msg => NoticeRequested?.Invoke(msg);
                     _htmlCards.Add(key, htmlCard);
                 }
@@ -1623,13 +1687,12 @@ public partial class ChatPaneControl : UserControl
                 () => _ = OpenSessionAsync(CurrentSessionId)));
         }
 
-        // Clarification inline form
-        var clar = output["clarification"] as JsonObject ?? Child(turn, "clarification");
-        if (clar.Count > 0 && Str(clar, "status", "pending") == "pending")
+        if (asking)
         {
-            cards.Children.Add(new ClarificationControl(
-                _app.Theme, clar,
-                reply => _ = SendMessageAsync(reply, intentParent: TopicMode ? Str(turn, "intent_parent", tid) : null, replyToClarification: tid)));
+            _clarification ??= new ClarificationControl(clar, reply =>
+                SendMessageAsync(reply, intentParent: TopicMode ? Str(turn, "intent_parent", tid) : null,
+                    replyToClarification: tid)) { Tag = tid };
+            cards.Children.Add(_clarification);
         }
 
         // Schedule cards
@@ -1740,18 +1803,20 @@ public partial class ChatPaneControl : UserControl
     private async Task SendDraftAsync(string text, string? intentParent, string? replyToClarification, List<LocalAttachment>? queuedFiles)
     {
         // A folded new-topic composer may have private files. Never consume them from a follow-up.
+        if (replyToClarification != null && (_sending || _turns.Count == 0 ||
+            Str(_turns[^1], "turn_id") != replyToClarification)) return;
         bool mainDraft = intentParent is null && replyToClarification is null;
         var filesToSend = queuedFiles ?? (mainDraft ? new List<LocalAttachment>(_pendingFiles) : new List<LocalAttachment>());
         text = text.Trim();
         if (string.IsNullOrEmpty(text) && filesToSend.Count == 0) return;
 
         // Handle slash commands (/status, /usage)
-        if (filesToSend.Count == 0 && text == "/status")
+        if (replyToClarification is null && filesToSend.Count == 0 && text == "/status")
         {
             await ExecuteStatusCommandAsync();
             return;
         }
-        if (filesToSend.Count == 0 && text == "/usage")
+        if (replyToClarification is null && filesToSend.Count == 0 && text == "/usage")
         {
             await ExecuteUsageCommandAsync();
             return;
@@ -1816,7 +1881,7 @@ public partial class ChatPaneControl : UserControl
 
             var turn = await gateway.PostChatAsync(sessionPath, payload, filesToSend, Uid());
             accepted = true;
-            if (turn["input"] is not JsonObject)
+            if (replyToClarification is null && turn["input"] is not JsonObject)
                 turn["input"] = Obj("content", text);
 
             if (sessionPath != $"{GatewayClient.SessionsPath}/{CurrentSessionId}" || gateway != _app.Gateway) return;

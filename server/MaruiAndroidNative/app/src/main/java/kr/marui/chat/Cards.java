@@ -98,6 +98,7 @@ final class Cards {
                 () -> api.get(path + "/controls"),
                 info -> {
                     JSONObject secure = child(info, "secure");
+                    if (page.actionCard != null && secure.length() > 0) return;
                     if (page.inline != null && secure.length() == 0) {
                         page.text("보안 입력을 확인할 수 없습니다.");
                         return;

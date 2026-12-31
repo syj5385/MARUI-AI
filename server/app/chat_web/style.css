@@ -635,6 +635,16 @@ body.chat-viewport-lock:has(.pwa-update-banner:not([hidden])) > #app {
 .clarification fieldset { display: grid; gap: .45rem; border: 0; min-width: 0; margin: 0; padding: 0; }
 .clarification legend { padding: 0 0 .55rem; overflow-wrap: anywhere; }
 .clarification-option { display: flex; align-items: center; gap: .55rem; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+.clarification-option input[type="radio"] {
+  appearance: none; flex: none; width: 1.25rem; height: 1.25rem; margin: 0;
+  border: 2px solid currentColor; border-radius: 50%; cursor: pointer;
+  display: grid; place-items: center; color: var(--accent);
+}
+.clarification-option input:checked::before {
+  content: ""; width: .65rem; height: .65rem; border-radius: 50%; background: currentColor;
+}
+.clarification-option input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (forced-colors:active) { .clarification-option input[type="radio"] { appearance: auto; } }
 .clarification-note { display: grid; gap: .35rem; }
 .clarification-note textarea { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; resize: vertical; }
 .clarification button {
@@ -1266,8 +1276,8 @@ dialog.preview-viewer.is-full {
 iframe.reply-preview { align-self:start; border:0; background:transparent; }
 video.reply-preview { background: var(--bg); }
 /* Keep the caption and completion summary together until all cards paint. */
-.message.assistant:has(.preview-loading) > :is(.content,.message-footer,.work-result),
-.message.assistant:has(.preview-loading) .plan-steps .work-result { display:none; }
+.message.assistant:has(.preview-viewer:not([hidden]) .preview-loading) > :is(.content,.message-footer,.work-result),
+.message.assistant:has(.preview-viewer:not([hidden]) .preview-loading) .plan-steps .work-result { display:none; }
 .preview-loading, .preview-error { color: var(--muted); }
 .preview-loading .preview-retry {
   font: inherit; cursor:pointer; color:var(--ink); padding:.4rem;
@@ -1733,8 +1743,6 @@ details[open] > .secure-title::after { transform:rotate(225deg); }
 .sdk-question {display:flex;flex-wrap:wrap;gap:.65rem;max-width:100%;overflow-wrap:anywhere}
 .sdk-question p {flex-basis:100%;margin:.35rem 0}
 .sdk-question label {flex:1 1 13rem;min-width:0}
-.sdk-question.memory-consent p { white-space:pre-wrap; }
-.sdk-question.memory-consent button { color:var(--accent); }
 .sdk-question input {box-sizing:border-box;width:100%;max-width:100%;font:inherit;color:inherit}
 .sdk-question button {max-width:100%;min-height:2.5rem;font:inherit;color:inherit;background:none;border:0;box-shadow:none;overflow-wrap:anywhere}
 .sdk-question button:hover {text-decoration:underline}
@@ -3482,18 +3490,31 @@ details[open] > .schedule-summary::after { transform:rotate(180deg); }
 .schedule-list .compact-schedule { margin:0; min-width:0; }
 
 /* Shared generation and first-paint surface. Never remount the form or iframe. */
-#messages .card-loading {
+#messages .card-cover, #messages .card-loading {
   position:relative; isolation:isolate; overflow:hidden; display:grid; place-items:center;
   box-sizing:border-box; min-height:124px; padding:1rem; border-radius:16px;
   background:var(--surface); color:var(--ink); box-shadow:inset 0 0 0 1px var(--line);
   font-size:var(--chat-card-font,1rem); text-align:center;
 }
+#messages .card-cover { display:flex; align-items:center; justify-content:center; gap:.35em; }
+#messages .card-cover[hidden], #messages dialog.preview-viewer[hidden] { display:none; }
+.card-cover-name { min-width:0; overflow-wrap:anywhere; }
+.card-cover span:last-child { flex:none; white-space:nowrap; }
+#messages .card-cover button {
+  min-height:44px; padding:0 .15em; font:inherit; color:var(--accent);
+  background:none; border:0; box-shadow:none; cursor:pointer;
+}
+#messages .card-cover button:hover { text-decoration:underline; }
+#messages .card-cover button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 #messages .turn-progress .card-loading { flex-basis:var(--chat-card-width,80%); }
-#messages .card-loading::before {
+#messages .card-cover::before, #messages .card-loading::before {
   content:""; position:absolute; inset:0; z-index:-1; opacity:.23;
   background:radial-gradient(ellipse 38% 55% at 28% 65%,var(--primary),transparent),
              radial-gradient(ellipse 38% 55% at 72% 35%,var(--secondary,var(--accent)),transparent);
-  background-size:155% 155%; animation:card-drift 4.2s ease-in-out infinite alternate;
+  background-size:155% 155%; background-position:50% 50%;
+}
+#messages .card-loading::before {
+  animation:card-drift 4.2s ease-in-out infinite alternate;
 }
 #messages .card-loading > svg {
   position:absolute; inset:0; width:100%; height:100%; fill:none; pointer-events:none;

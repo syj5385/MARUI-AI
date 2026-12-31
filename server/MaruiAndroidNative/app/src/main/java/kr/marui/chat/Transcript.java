@@ -166,7 +166,6 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                         && !running(items.get(i))
                         && job.has("background")
                         && !job.optBoolean("background")
-                        && job.optJSONObject("question") == null
                         && !finished(job)) continue;
                 next.computeIfAbsent(id, k -> new ArrayList<>()).add(job);
             }
@@ -579,7 +578,7 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
                     for (JSONObject live : rows(t, "_workJobs"))
                         if (str(live, "job_id").equals(str(job, "job_id"))
                                 && live.optBoolean("question_pending")) asked = true;
-                    if (!asked && job.optJSONObject("question") == null) continue;
+                    if (!asked) continue;
                 }
                 job(extra, job);
             }
@@ -617,15 +616,6 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             String type = str(f, "preview");
             if (type.equals("image")) a.media.thumbnail(media, f);
             previews.mount(media, f);
-            if (type.equals("interactive")
-                    && !str(f, "name").equals("secure-input.marui.json")
-                    && !f.optBoolean("inline")
-                    && !f.optBoolean("tool_stream")) {
-                c.button(
-                        extra,
-                        "실행 및 실시간 보기",
-                        () -> new Cards(c).controls(f));
-            }
             if (f.optBoolean("preview_unavailable"))
                 label(extra, "미리보기 전용입니다. 실행 형식이나 러너 연결을 확인하세요.");
         }
@@ -816,30 +806,6 @@ final class Transcript extends RecyclerView.Adapter<Transcript.Cell> {
             return;
         }
         label(p, caption).setTextColor(a.theme.muted);
-        JSONObject consent = child(job, "question");
-        if ("memory_consent".equals(str(consent, "kind"))) {
-            label(p, str(consent, "question"));
-            LinearLayout controls = new LinearLayout(a);
-            controls.setOrientation(LinearLayout.VERTICAL);
-            p.addView(controls);
-            JSONArray choices = arr(consent, "choices");
-            Gateway gateway = a.api;
-            String sid = c.sid();
-            for (int i = 0; i < choices.length(); ++i) {
-                String choice = choices.optString(i);
-                c.button(controls, choice, () -> {
-                    if (gateway != a.api || !sid.equals(c.sid())) return;
-                    for (int k = 0; k < controls.getChildCount(); ++k) controls.getChildAt(k).setEnabled(false);
-                    a.run(() -> gateway.post(url + "/answer", obj("id", str(consent,"id"), "choice",choice)),
-                            r -> c.refreshJobs(), e -> {
-                                for (int k = 0; k < controls.getChildCount(); ++k) controls.getChildAt(k).setEnabled(true);
-                                a.notice(a.error(e));
-                                c.refreshJobs();
-                            });
-                });
-            }
-            return;
-        }
         if (job.optJSONObject("question") != null)
             c.button(p, "추가 정보 입력", () -> new Cards(c).question(url, child(job, "question")));
         if (job.has("result") && !job.isNull("result"))

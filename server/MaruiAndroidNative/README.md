@@ -1,5 +1,7 @@
 # 마루이 · Android 네이티브 채팅 (v1.1.0)
 
+Chat opens with the latest 30 turns. Scroll up near the top to load the previous 30 without losing your reading position. Timeline chat loads 30 topics by last activity, keeping each original question and its follow-ups together. A long topic can contain more than 30 turns. This affects display only. Model context, stored history and memory rules stay unchanged.
+
 Use + on the left of a timeline reply to attach photos or files. Each thread keeps its own draft, separate from new topics. Select a pending file’s remove control to detach it. Incoming AI replies keep the current editor active.
 
 In Settings → 채팅창, adjust AI 답변 줄간격 and 사용자 요청 줄간격 independently from 90% to 160%. Each device saves its own values. 줄간격 초기화 restores both to 100%. Conversation pinning uses the dedicated Gateway pin action on updated servers. Vertical mouse wheel movement in chats and scrollable menus accumulates small deltas, including Bluetooth mouse input.
@@ -42,7 +44,7 @@ Scroll down in 메신저형 or 타임라인형 to slide the top bar out of view.
 - 새 대화에서만 축소된 입력창이 보입니다. 기존 대화에서는 오른쪽 아래 연필을 눌러 새 주제 입력창을 엽니다. 입력 영역을 눌러 작성합니다. 뒤로 가기를 누르면 빈 입력창은 작아지고, 작성 중인 입력창은 펼친 채로 키보드만 닫힙니다. 다시 뒤로 가면 연필로 접힙니다. 연필을 다시 누르면 초안을 이어 쓸 수 있습니다.
 - 한 대화 안에서 주제마다 T1, T2 같은 짧은 식별자를 사용합니다. 모델은 현재 주제를 우선해 대상을 해석하고 필요한 경우 다른 주제도 참고합니다. 대화의 맥락과 기존 초기화·압축 기준을 공유합니다.
 - 새 질문의 제목과 키워드(최대 2개)는 기존 사전 판단에서만 받습니다. 이전 대화나 사전 판단이 없는 요청은 원문으로 표시합니다. 제목을 만들기 위해 모델을 다시 호출하지 않습니다.
-- 시각화·승인·보안 입력 카드는 배경이 투명하고 테마 색상의 테두리가 있습니다. HTML 카드 파일을 내려받으면 사본에 흰색 배경이 적용됩니다. 이미지와 문서는 원본 그대로 저장됩니다. HTML 시각화 카드는 설정한 너비를 유지하고 안쪽에 여백을 둡니다. 채팅창에서는 본문과 차트를 50%로 줄이고 입력칸과 버튼은 원래 크기로 유지합니다. ‘펼치기’를 누르면 원래 크기로 볼 수 있습니다. 표시 영역과 조작부가 구분되지 않은 양식은 축소하지 않습니다. 답변 일시 바로 아래 ‘첨부 파일’을 누르면 클립 아이콘과 파일명이 한 줄씩 표시됩니다. 파일명을 눌러 내려받으세요. 전체 화면을 닫아도 입력값과 실행 상태가 유지됩니다.
+- 열린 시각화 카드와 승인·보안 입력 카드는 배경이 투명하고 테마 색상의 테두리가 있습니다. HTML 카드 파일을 내려받으면 사본에 흰색 배경이 적용됩니다. 이미지와 문서는 원본 그대로 저장됩니다. HTML 시각화 카드는 설정한 너비를 유지하고 안쪽에 여백을 둡니다. 채팅창에서는 본문과 차트를 50%로 줄이고 입력칸과 버튼은 원래 크기로 유지합니다. ‘펼치기’를 누르면 원래 크기로 볼 수 있습니다. 표시 영역과 조작부가 구분되지 않은 양식은 축소하지 않습니다. 답변 일시 바로 아래 ‘첨부 파일’을 누르면 클립 아이콘과 파일명이 한 줄씩 표시됩니다. 파일명을 눌러 내려받으세요. 전체 화면을 닫아도 입력값과 실행 상태가 유지됩니다.
 - 승인·보안 입력·시각화 카드는 질문 아래의 답변 영역에서 사용합니다. 카드를 펼치는 동작만으로 실행이나 승인이 이루어지지 않습니다.
 
 ## 대화창 뒤로가기
@@ -242,7 +244,7 @@ Select **+** in **설정 → 지원 및 피드백 → 개선 요구사항** and 
 
 ## 빌드와 실행
 
-이 폴더를 Android Studio에서 연다. JDK 17, Android SDK 35, Build Tools 35.0.0을 사용한다. Android 8.0(API 26) 이상이 대상이다. 최초 빌드의 의존성 및 Robolectric 테스트 이미지 다운로드에는 인터넷 연결이 필요하다.
+이 폴더를 Android Studio에서 연다. JDK 17, Android SDK 35, Build Tools 35.0.0을 사용한다. Android 8.0(API 26) 이상이 대상이다. 최초 빌드의 의존성 및 Robolectric 테스트 이미지 다운로드에는 인터넷 연결이 필요하다. Robolectric 화면 테스트는 시작 시 실제 릴리스를 조회하지 않는다. 업데이트 동작은 AppUpdaterTest에서 별도 응답으로 검증한다.
 
 ```sh
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
@@ -391,6 +393,18 @@ Each scheduled run may choose up to five calls from all tools currently eligible
 In a chat or a thread, press Enter on a hardware keyboard to send and keep typing. Use Shift+Enter for a line break. Drag with the left mouse button to select part of one answer, or long-press a word and drag a handle on a touchscreen. Extend the selection across paragraphs and table cells. Use **복사** or Ctrl+C. Copied table columns use tabs and rows use line breaks. A regular finger swipe or mouse wheel scrolls. Tap a link to open it.
 
 
-### Memory approvals
+### Skill access to memory
 
-In private chat, review the skill and target path before choosing 이번만 허용, 항상 승인 or 취소. Update and delete have separate decisions. Always applies to that operation across the skill's permitted files until revoked or the skill changes. A changed skill requires renewed trust. Use /keys → 도구 연결 관리 to review or revoke permissions.
+In private general chat, installed skills can use declared memory operations across this key’s ordinary memory folders, including folders excluded from search. This includes file creation, reading, appending, editing and deletion. Previous path restrictions no longer apply. No separate memory approval is required on first use or after edits. Review network-enabled tools before connecting them because they can send documents externally.
+
+### Choice cards in private chat
+
+Select an option, add a comment or enter a comment alone, then press **답변 보내기**. The card closes on acceptance. The assistant receives the full answer. Only your comment appears in your bubble, including after reopening the chat. The original response remains in the model history. Earlier submissions keep their existing display.
+
+### Approving new SDK operations
+
+Review the added operations on a skill edit or restore card. **수정 및 이후 실행 허용** authorizes the edit and future runs of the tools gaining operations after verification and saving. The card does not start a run. Additional operations require a fresh decision. Package installation, account checks and disabled tools keep their existing rules.
+
+### 시각화 카드 열기
+
+시각화 카드는 처음에 생성 중과 같은 크기와 테마 색상의 사각형 안에 이름과 ‘열기’만 표시합니다. ‘열기’를 누르면 대화 안에서 본문을 볼 수 있습니다. 오른쪽 위 ‘펼치기’로 바로 크게 볼 수도 있습니다. 큰 화면을 닫으면 이전 상태로 돌아갑니다. 열어 둔 상태는 현재 대화방을 나가면 초기화됩니다. 보안 입력, 승인 요청과 실시간 영상은 기존 방식으로 표시합니다.

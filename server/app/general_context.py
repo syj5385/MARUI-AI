@@ -244,7 +244,12 @@ for _document, _digest, _prefix in (
     _SKILL_CHOICE_UPDATES.append((f"{SKILL_CHOICE_REVISION}:{_document}", (f"instructions/{_document}",),
                                   {_digest: (None, _replacement)}))
 
+_SDK_EDIT_RULE, = (line for line in (KEY_DEFAULTS / "instructions/skill-development.md").read_text(
+    encoding="utf-8").splitlines() if line.startswith("- Imported and bundled skills require source approval"))
+
 GUIDE_UPDATES = (
+    ("sdk-edit-execution-v1", ("instructions/skill-development.md",),
+     {"268c1173574c52605dd20de1db618f2ec4c9c26ac73d71cbdd79bdde34d1b009": (None, _SDK_EDIT_RULE)}),
     (AUTHORING_REVISION, ("instructions/skill-development.md",), _AUTHORING_LINES),
     ("execution-search-guides-v1", (AGENTS, "instructions/skill-management.md"), _EXECUTION_SEARCH_LINES),
     (AUXILIARY_GUIDE_REVISION, (AGENTS, SCHEDULE_DOCUMENT, "instructions/skill-development.md"), _AUXILIARY_LINES),

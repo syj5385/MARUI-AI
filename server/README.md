@@ -1,5 +1,7 @@
 # 마루이 LLMServer
 
+Chat opens with the latest 30 turns. Scroll up near the top to load the previous 30 without losing your reading position. Timeline chat loads 30 topics by last activity, keeping each original question and its follow-ups together. A long topic can contain more than 30 turns. This affects display only. Model context, stored history and memory rules stay unchanged.
+
 Use + on the left of a timeline reply to attach photos or files. Each thread keeps its own draft, separate from new topics. Select a pending file’s remove control to detach it. Incoming AI replies keep the current editor active.
 
 In Settings → 채팅창, adjust AI 답변 줄간격 and 사용자 요청 줄간격 independently from 90% to 160%. Each device saves its own values. 줄간격 초기화 restores both to 100%. Conversation pinning uses the dedicated Gateway pin action on updated servers.
@@ -89,7 +91,7 @@ Scroll down in 메신저형 or 타임라인형 to slide the top bar out of view.
 - 새 대화에서만 축소된 입력창이 보입니다. 기존 대화에서는 오른쪽 아래 연필을 눌러 새 주제 입력창을 엽니다. 입력 영역을 눌러 작성합니다. 뒤로 가기를 누르면 빈 입력창은 작아지고, 작성 중인 입력창은 펼친 채로 키보드만 닫힙니다. 다시 뒤로 가면 연필로 접힙니다. 연필을 다시 누르면 초안을 이어 쓸 수 있습니다.
 - 한 대화 안에서 주제마다 T1, T2 같은 짧은 식별자를 사용합니다. 모델은 현재 주제를 우선해 대상을 해석하고 필요한 경우 다른 주제도 참고합니다. 대화의 맥락과 기존 초기화·압축 기준을 공유합니다. 현재 요청에 스레드 ID가 없는 Original과 친구 공유 대화에서는 기존 대화 맥락을 따릅니다. 임시 스레드 ID는 장기기억에 저장하지 않으며, 일회성 요청을 일반 선호로 간주하거나 다른 스레드의 명령·승인을 재사용하지 않습니다.
 - 새 질문의 제목과 키워드(최대 2개)는 기존 사전 판단에서만 받습니다. 이전 대화나 사전 판단이 없는 요청은 원문으로 표시합니다. 제목을 만들기 위해 모델을 다시 호출하지 않습니다.
-- 시각화·승인·보안 입력 카드는 배경이 투명하고 테마 색상의 테두리가 있습니다. HTML 카드 파일을 내려받으면 사본에 흰색 배경이 적용됩니다. 이미지와 문서는 원본 그대로 저장됩니다. HTML 시각화 카드는 설정한 너비를 유지하고 안쪽에 여백을 둡니다. 채팅창에서는 본문과 차트를 50%로 줄이고 입력칸과 버튼은 원래 크기로 유지합니다. ‘펼치기’를 누르면 원래 크기로 볼 수 있습니다. 표시 영역과 조작부가 구분되지 않은 양식은 축소하지 않습니다. 답변 일시 바로 아래 ‘첨부 파일’을 누르면 클립 아이콘과 파일명이 한 줄씩 표시됩니다. 파일명을 눌러 내려받으세요. 전체 화면을 닫아도 입력값과 실행 상태가 유지됩니다.
+- 열린 시각화 카드와 승인·보안 입력 카드는 배경이 투명하고 테마 색상의 테두리가 있습니다. HTML 카드 파일을 내려받으면 사본에 흰색 배경이 적용됩니다. 이미지와 문서는 원본 그대로 저장됩니다. HTML 시각화 카드는 설정한 너비를 유지하고 안쪽에 여백을 둡니다. 채팅창에서는 본문과 차트를 50%로 줄이고 입력칸과 버튼은 원래 크기로 유지합니다. ‘펼치기’를 누르면 원래 크기로 볼 수 있습니다. 표시 영역과 조작부가 구분되지 않은 양식은 축소하지 않습니다. 답변 일시 바로 아래 ‘첨부 파일’을 누르면 클립 아이콘과 파일명이 한 줄씩 표시됩니다. 파일명을 눌러 내려받으세요. 전체 화면을 닫아도 입력값과 실행 상태가 유지됩니다.
 - 승인·보안 입력·시각화 카드는 질문 아래의 답변 영역에서 사용합니다. 카드를 펼치는 동작만으로 실행이나 승인이 이루어지지 않습니다.
 
 ## Android 네이티브 앱 자체 업데이트
@@ -523,7 +525,8 @@ Write new skill instructions and references in concise English. Keep literal ide
 - 지침 전용 스킬은 tool_develop의 skill_create에 name과 instructions를 보내 세션에 만들고 skill_promote에 skill_id와 version을 보내 등록합니다. 실행 기능은 build로 만들고 promote로 등록합니다. 일반 대화에서는 scope를 생략하면 reusable만으로 영구 저장하지 않습니다.
 
 - 일반 대화에서 `tool_develop`의 `skill_list`로 접근 가능한 스킬과 출처·버전을 확인합니다. `skill_read`와 `skill_history`로 지침과 참조 파일·이력을 읽습니다. `skill_apply`로 변경을 일괄 적용하고 `skill_restore`로 전체 버전을 복원합니다. 수정은 대화에서 실행하며 기존 기능의 이름을 유지하면 도구 ID도 유지됩니다. 확장 시 소스, 시험, 지침을 함께 수정하세요. 실행 설정 변경은 skill_read로 받은 이름별 선언 전체를 arguments.tools에 넣습니다. 이 필드를 생략하면 유지하고 빈 객체를 보내면 모두 해제합니다. 계정 파일은 편집 대상에서 제외합니다.
-- 사용자 설치·기본 제공 스킬은 일반 대화에서 세션별로 스킬당 한 번 수정 승인을 받습니다. 같은 세션의 다음 요청에도 지침·파일·실행 기능을 함께 수정하거나 복원할 수 있습니다. 다른 세션과 공유하지 않으며 세션 종료·삭제 시 만료됩니다. 나머지 스킬은 AI가 자율 수정합니다. 미연결 기능은 대화에서 변경할 수 없습니다. 패키지 설치·계정 연결·실제 실행에는 각각의 기존 정책을 적용합니다.
+- 사용자 설치·기본 제공 스킬은 일반 대화에서 세션별로 스킬당 한 번 수정 승인을 받습니다. 같은 세션의 다음 요청에도 지침·파일·실행 기능을 함께 수정하거나 복원할 수 있습니다. 다른 세션과 공유하지 않으며 세션 종료·삭제 시 만료됩니다. 그 외 스킬은 기존 SDK 범위에서 AI가 자율 수정합니다. 미연결 기능은 대화에서 변경할 수 없습니다.
+- 일반 대화에서 AI가 스킬을 수정하거나 복원하면서 도구에 SDK 작업을 추가하면 기존 수정 승인 여부와 관계없이 추가 항목이 표시됩니다. **수정 및 이후 실행 허용**을 누르면 검증과 저장에 성공한 해당 도구의 이후 실행도 자동 승인됩니다. 승인만으로 도구가 실행되지는 않습니다. 다른 SDK 작업을 추가하면 다시 확인합니다. 비활성 상태, 채널 제한, 패키지 설치와 계정 확인은 유지됩니다. 등록 도구에는 같은 키의 도구 ID 기준으로, 임시 도구에는 같은 키의 이름과 소스·규격 기준으로 적용됩니다.
 - 설정 → Tool 및 Secret → 스킬 라이브러리 → 내 스킬에서 스킬을 열고 변경 이력을 펼치세요. 전체 복원은 지침, 실행 설정, 소스와 자산을 함께 되돌린 뒤 새 리비전으로 저장합니다. 기존 설치는 v53 전환 당시의 저장본부터 이력을 보관합니다. 직접 저장에는 에이전트 승인 카드가 표시되지 않습니다. 개별 도구 이력 정리와 별도로 스킬 이력은 키를 삭제할 때까지 남습니다.
 
 ### 스킬 교환과 최초 검증
@@ -664,7 +667,7 @@ HTML 카드의 높이는 마지막 문단이나 차트 범례의 아래쪽 여�
 
 시각화 카드 아래의 ‘첨부 파일’을 누르면 원본 파일 목록이 펼쳐집니다. 파일 이름을 눌러 내려받거나 ‘첨부 파일’을 다시 눌러 목록을 접을 수 있습니다. 목록을 열고 닫아도 카드에 입력한 내용은 유지됩니다. 기본 답변 카드의 파일도 같은 ‘첨부 파일’ 버튼으로 열 수 있습니다. 시각화 카드의 기본 화면과 입력란이 채팅 테마와 글자 크기 변경을 바로 반영합니다. 카드 폭이 좁아지면 문서 선택란과 날짜 등 각 입력란이 제목과 함께 다음 줄로 이동합니다. 그래프나 그림에 직접 지정한 색상은 유지됩니다. HTML 양식에는 `marui-fields` 클래스와 항목별 label을 사용합니다. 색상은 `--marui-surface`, `--marui-text`, `--marui-accent` 등으로 지정하고 캔버스는 `marui-theme-change` 이벤트에서 다시 그립니다.
 
-시각화 카드 안에서 입력, 실행, 결과 확인을 이어갈 수 있습니다.
+시각화 카드 안에서 입력, 실행, 결과 확인을 이어갈 수 있습니다. Windows 앱에서는 카드 입력칸을 한 번 클릭한 뒤 바로 입력할 수 있습니다. ‘펼치기’로 연 창을 닫으면 입력한 값이 채팅 안의 같은 카드에 남습니다.
 
 직접 만든 HTML은 `inline:true`와 `actions`를 선언한 실행 카드에서 버튼으로 `await marui.invoke("calculate",{value:"42"})`를 호출합니다. 호스트에서 확인한 뒤 등록된 Python만 실행합니다. `await marui.loadState()`로 먼저 복원하고 `await marui.saveState({...})`로 최대 16 KiB의 JSON 객체를 저장합니다. 승인된 작업과 저장된 상태는 해당 답변의 카드에 한정됩니다. 네트워크 접근과 임의 스킬 호출은 제공하지 않습니다.
 
@@ -962,7 +965,7 @@ curl -sS --cacert "$GATEWAY_CA" \
 | `GET /v1/sessions/{session_id}` | 대화 상태, 모델, 현재 처리 중인 요청을 확인합니다. |
 | `PATCH /v1/sessions/{session_id}` | 대화의 이름을 변경합니다. |
 | `POST /v1/sessions/{session_id}/chat` | 첫 질문이나 후속 질문을 보냅니다. 일반 JSON, 스트리밍, 비동기 응답을 지원합니다. |
-| `GET /v1/sessions/{session_id}/history` | 완료된 질문과 답변을 조회합니다. |
+| `GET /v1/sessions/{session_id}/history` | For recent pages, use `recent=turns` or `recent=topics` with `limit=30&include_incomplete=true`. Pass `next_cursor` as `cursor` on the next request until null. Legacy offset requests are unchanged. |
 | `POST /v1/sessions/{session_id}/close` | 대화를 닫습니다. 나중에 같은 세션을 재개할 수 있습니다. |
 | `POST /v1/sessions/{session_id}/resume` | 기존 세션을 다시 엽니다. |
 | `POST /v1/sessions/{session_id}/fork` | 완료된 이력을 바탕으로 새 세션을 만듭니다. |
@@ -1133,12 +1136,16 @@ Android 네이티브 앱의 설정에서 앱 알림, SMS와 MMS 텍스트 수집
 
 ### Private knowledge in library tools
 
-In /keys → 도구 연결 관리, enable 스킬 신뢰 only for reviewed skills. It authorizes all declared list, read, mkdir, create and append calls across ordinary memory folders. This includes folders excluded from search. A network-capable tool can transmit what it reads. Update and delete have independent chat approvals. The key administrator may preapprove updates or revoke saved approvals. Editing the skill resets its permissions. Previously trusted skills ask again before access.
-
-For narrower access, leave trust off, expand the tool, enter an exact path such as `knowledge/운동기록.md` or a recursive folder such as `meetings/`, select operations and press the check icon. Grants bind the key and tool version. Recheck them after code changes. Grant append alone for an existing log. Reading exposes the file to the tool, including tools capable of network access. No grants are installed by default.
-
-For new minutes, grant create on `meetings/` once. The tool can save content directly to new files such as `meetings/2026/12/31.md` without registering each one. Grant mkdir to create empty folders. Delete requires separate consent and a current revision from read or list. Custom folders join long-term memory search by default.
+In private general chat, installed skills can use declared memory operations across this key’s ordinary memory folders, including folders excluded from search. This includes file creation, reading, appending, editing and deletion. Previous path restrictions no longer apply. No separate memory approval is required on first use or after edits. Review network-enabled tools before connecting them because they can send documents externally.
 
 In 설정 → 대화 세션 → 개인화 Rule → 장기기억 검색 폴더, turn off a folder to exclude it and future descendants from automatic recall and model discovery. Turning it back on preserves prior choices for its subfolders. Each key shares this setting across web, Android and Windows. Direct document opening and editing still work. This preference does not erase chat history or revoke SDK permissions.
 
 See [Knowledge SDK](docs/GUIDEBOOK/gatewaySDK.md) for card submission, version checks and retry behavior.
+
+### Choice cards in private chat
+
+Select an option, add a comment or enter a comment alone, then press **답변 보내기**. The card closes on acceptance. The assistant receives the full answer. Only your comment appears in your bubble, including after reopening the chat. The original response remains in the model history. Earlier submissions keep their existing display.
+
+### 시각화 카드 열기
+
+시각화 카드는 처음에 생성 중과 같은 크기와 테마 색상의 사각형 안에 이름과 ‘열기’만 표시합니다. ‘열기’를 누르면 대화 안에서 본문을 볼 수 있습니다. 오른쪽 위 ‘펼치기’로 바로 크게 볼 수도 있습니다. 큰 화면을 닫으면 이전 상태로 돌아갑니다. 열어 둔 상태는 현재 대화방을 나가면 초기화됩니다. 보안 입력, 승인 요청과 실시간 영상은 기존 방식으로 표시합니다.

@@ -417,7 +417,6 @@ async function refreshToolJobs(scrollJobId=null) {
         const q=job.question;
         prompt=node("div","sdk-question");
         prompt.dataset.id=q.id;
-        if(q.kind==="memory_consent")prompt.classList.add("memory-consent");
         prompt.append(node("p","",q.question));
         const fields=new Map();
         for(const field of q.fields||[]){
@@ -429,7 +428,7 @@ async function refreshToolJobs(scrollJobId=null) {
           fields.set(field.id,input);
         }
         for(const choice of q.choices) {
-          const button=node("button",q.kind==="memory_consent"?"":"plain-icon",choice);
+          const button=node("button","plain-icon",choice);
           button.type="button";
           button.onclick=async()=>{
             prompt.inert=true;
@@ -447,7 +446,7 @@ async function refreshToolJobs(scrollJobId=null) {
       label.textContent=job.name+" · "+new Date(job.created).toLocaleString("ko-KR");
       const text=current+(job.error && job.status==="failed"?" · "+(errors[job.error]||job.error):"");
       if (state.textContent!==text) state.textContent=text;
-      cancel.hidden=Boolean(job.finished)||job.question?.kind==="memory_consent";
+      cancel.hidden=Boolean(job.finished);
       cancel.disabled=Boolean(job.cancel);
       body.hidden=job.result===undefined;
       if (!body.hidden && !body.dataset.filled) {
@@ -2190,7 +2189,6 @@ function appendInteractiveControls(entry, file, frame) {
           request_id: newRequestId(),
           inputs: Object.fromEntries(Array.from(inputs, ([key, input]) => [key, input.value])),
         });
-        if(result.background)void refreshToolJobs(result.job_id);
         output.textContent = JSON.stringify(result, null, 2);
         frame?.contentWindow?.postMessage({type: "marui-action-result", id: action.id, result}, "*");
       } catch (error) {
@@ -2462,7 +2460,6 @@ async function runCardMessage(card, method, payload) {
   target.textContent = "실행 중…";
   try {
     const result = await api(file.url + "/actions/" + action.id, "POST", {inputs, request_id});
-    if(result.background)void refreshToolJobs(result.job_id);
     sessionStorage.removeItem(key);
     return result;
   } catch (error) {
@@ -2506,7 +2503,9 @@ const previewSize = new ResizeObserver(entries => {
 previewSize.observe(el("history"));
 previewSize.observe(el("topic-sheet"));
 
-function addPreviewViewer(entry, label, media, secure) {
+// Per pane and visit. Rebinding history must not persist this in card state.
+const openedCards = new Set();
+function addPreviewViewer(entry, label, media, secure, file, eager, fold) {
   // Build before mounting. Moving a connected iframe loses its script and form state.
   const viewer = node("dialog", "preview-viewer");
   if (!secure) viewer.classList.add("bounded-preview");
@@ -2529,12 +2528,46 @@ function addPreviewViewer(entry, label, media, secure) {
   entry.append(expand, viewer);
 
   const frame = body.querySelector("iframe.reply-preview");
+  let cover;
+  let initialized = false;
+  function reveal() {
+    viewer.hidden = false;
+    if (initialized) return;
+    initialized = true;
+    if (frame) {
+      trackPreview(body, frame, eager);
+      frame.src = file.url + "?preview=true";
+    } else if (cover) {
+      const controls = body.querySelector(".interactive-controls");
+      if (controls) controls.open = true;
+    }
+  }
+  if (fold && !media && !secure && !file.tool_stream) {
+    const title = file.name.replace(/(?:\.marui\.json|\.html?)$/i, "") || "시각화 카드";
+    cover = node("div", "card-cover");
+    const open = cardButton("열기", () => {
+      openedCards.add(file.url);
+      cover.hidden = true;
+      reveal();
+      fit();
+      viewer.tabIndex = -1;
+      viewer.focus({preventScroll:true});
+    });
+    open.setAttribute("aria-label", title + " 열기");
+    const action = node("span");
+    action.append("(", open, ")");
+    cover.append(node("span", "card-cover-name", title), action);
+    entry.insertBefore(cover, viewer);
+    cover.hidden = openedCards.has(file.url);
+    viewer.hidden = !cover.hidden;
+  }
+  if (!viewer.hidden) reveal();
   const historyPane = el("history");
   const pin = entry.closest(".intent-group:not(.intent-follow)")?.querySelector(".intent-pin");
   // HTML reports its own height at the current presentation scale.
   if (frame) viewer.classList.replace("bounded-preview", "html-preview");
   function fit() {
-    if (secure || !viewer.isConnected) return;
+    if (secure || viewer.hidden || !viewer.isConnected) return;
     if (frame) {
       sendCardTheme(frame);
       return;
@@ -2559,6 +2592,7 @@ function addPreviewViewer(entry, label, media, secure) {
     inlineHeight = frame?.style.height;
     // Keep the original slot in the message while the dialog is in the top layer.
     viewer.parentElement.style.height = entry.getBoundingClientRect().height + "px";
+    reveal();
     viewer.open = false;
     viewer.removeAttribute("role");
     viewer.classList.add("is-full");
@@ -2584,6 +2618,7 @@ function addPreviewViewer(entry, label, media, secure) {
     viewer.open = true;
     // Restore the inline geometry before releasing the slot. Otherwise the browser
     // anchors the message using the frame's still-current full-screen height.
+    if (cover) viewer.hidden = !cover.hidden;
     if (frame) frame.style.height = inlineHeight;
     fit();
     entry.style.removeProperty("height");
@@ -2682,7 +2717,7 @@ function trackPreview(entry, preview, eager) {
 
 let attachmentListSequence = 0;
 
-function appendDownloads(article, files = [], eager = true) {
+function appendDownloads(article, files = [], eager = true, fold = true) {
   article.querySelectorAll(":scope > .message-downloads, :scope > .card-attachments").forEach(item => item.remove());
   const attachments = files.filter((file) => file.kind === "file"
     && /^\/v1\/sessions\/sess_[a-f0-9]{32}\/turns\/turn_[a-f0-9]{32}\/artifacts\/\d+$/.test(file.url));
@@ -2732,7 +2767,6 @@ function appendDownloads(article, files = [], eager = true) {
         });
         preview.setAttribute("sandbox", "allow-scripts");
         preview.referrerPolicy = "no-referrer";
-        trackPreview(entry, preview, eager);
       } else if (file.preview === "image") {
         preview.alt = label;
         trackPreview(entry, preview, eager);
@@ -2765,7 +2799,7 @@ function appendDownloads(article, files = [], eager = true) {
         button.addEventListener("click", () => void openImage({ file, assistant: true, controller: new AbortController() }));
         entry.append(button);
       } else {
-        preview.src = file.url + "?preview=true";
+        if (preview.tagName !== "IFRAME") preview.src = file.url + "?preview=true";
         entry.append(preview);
       }
       if (file.preview === "interactive" && file.inline) {
@@ -2778,7 +2812,7 @@ function appendDownloads(article, files = [], eager = true) {
     }
     if (entry.dataset.previewWidth && file.preview !== "audio") {
       addPreviewViewer(entry, label, file.preview === "image" || file.preview === "video",
-                       file.name === "secure-input.marui.json");
+                       file.name === "secure-input.marui.json", file, eager, fold);
     }
     links.push(link);
     if (entry.childElementCount) list.append(entry);
@@ -2982,7 +3016,7 @@ async function openRequestFile(file) {
   }
 }
 
-function appendMessage(role, content, files = [], timestamp, senderLabel = null) {
+function appendMessage(role, content, files = [], timestamp, senderLabel = null, target = null) {
   const isHuman = role === "user" || role === "peer";
   const article = node("article", "message " + role);
   const header = node("header");
@@ -3051,7 +3085,7 @@ function appendMessage(role, content, files = [], timestamp, senderLabel = null)
     }
     if (list.childElementCount) article.append(list);
   }
-  el("messages").append(article);
+  (target || el("messages")).append(article);
   if (!isHuman) appendImages(article, files, true);
   el("welcome").hidden = true;
   return text;
@@ -3168,8 +3202,9 @@ function showClarification(text, turn) {
     group.disabled = true;
     void run(async () => {
       try {
-        await sendMessage(reply, { clarificationTurn: turn.turn_id,
+        const accepted = await sendMessage(reply, { clarificationTurn: turn.turn_id,
           topicParent: intentTimeline.enabled(selected) ? turn.intent_parent || turn.turn_id : null });
+        if (accepted) form.remove();
       } finally {
         group.disabled = false;
       }
@@ -3506,6 +3541,7 @@ function followHistoryGestures() {
   let lastScrollTop = history.scrollTop;
   let start;
   function readEarlier() {
+    if (history.scrollTop <= 96) void loadEarlierHistory();
     if (history.scrollTop > 0) {
       followLatest = false;
       scrollHistoryAfterExpandUntil = 0;
@@ -3518,6 +3554,7 @@ function followHistoryGestures() {
     // change on every frame of the same touch, wheel or PageUp gesture.
     const reading = !programmaticScroll && (!followLatest || lastHeight === history.clientHeight);
     chatBar.follow(current, lastScrollTop, reading);
+    if (reading && current < lastScrollTop && current <= 96) void loadEarlierHistory();
     if (atBottom()) followLatest = true;
     else if (lastHeight === history.clientHeight && current < lastScrollTop) followLatest = false;
     history.classList.toggle("follow-latest", followLatest);
@@ -3561,7 +3598,9 @@ function followHistoryGestures() {
   });
 }
 
-function clearTranscript(keepComposer = false) {
+function clearTranscript(keepComposer = false, reloading = false) {
+  if (!reloading) openedCards.clear();
+  earlierHistory = null;
   chatBar.show();
   followLatest = true;
   if (el("request-viewer").open) el("request-viewer").close();
@@ -3790,22 +3829,52 @@ function clearTranscript(keepComposer = false) {
   }
 }
 
+let earlierHistory = null;
+
+function historyPageUrl(sid, mode, cursor) {
+  const query = new URLSearchParams({include_incomplete:"true", limit:"30", recent:mode});
+  if (cursor) query.set("cursor",cursor);
+  return sessionPath(sid) + "/history?" + query;
+}
+
+async function loadEarlierHistory() {
+  const state = earlierHistory;
+  if (!state?.cursor || state.busy || state.token !== viewToken || state.sid !== selected?.session_id) return;
+  state.busy = true;
+  try {
+    const page = await api(historyPageUrl(state.sid,state.mode,state.cursor));
+    if (earlierHistory !== state || state.token !== viewToken || state.sid !== selected?.session_id) return;
+    const messages = el("messages"), viewport = el("history");
+    const turns = page.data.filter(t=>!state.ids.has(t.turn_id));
+    const fragment = document.createDocumentFragment();
+    const anchor = Array.from(messages.children).find(v => v.getClientRects().length);
+    const top = anchor?.getBoundingClientRect().top;
+    const prior = renderHistoryPage(turns,state.sid,fragment,true);
+    if (fragment.childNodes.length) {
+      followLatest = false;
+      viewport.classList.remove("follow-latest");
+      messages.prepend(fragment);
+      if (anchor) setHistoryPosition(viewport.scrollTop + anchor.getBoundingClientRect().top - top);
+    }
+    for (const id of prior.renderedTurnIds) state.ids.add(id);
+    state.cursor = page.next_cursor;
+  } catch (error) {
+    if (state === earlierHistory && state.token === viewToken) showFeedback(describe(error),true);
+  } finally { state.busy = false; }
+}
+
 async function loadHistory(token = viewToken) {
   const sid = selected?.session_id;
   if (!sid) return new Set();
-  let offset = 0;
-  const history = [];
-  do {
-    const page = await api(sessionPath(sid) + "/history?include_incomplete=true&limit=100&offset=" + offset);
-    if (token !== viewToken) return null;
-    history.push(...page.data);
-    offset = page.next_offset;
-  } while (offset !== null);
+  const mode = intentTimeline.enabled(selected) ? "topics" : "turns";
+  const page = await api(historyPageUrl(sid,mode));
+  if (token !== viewToken || sid !== selected?.session_id) return null;
   const active = document.activeElement;
   const topic = active?.matches(".intent-field") && active.closest("[data-intent-id]")?.dataset.intentId;
   const selection = topic && [active.selectionStart, active.selectionEnd, active.selectionDirection];
-  clearTranscript(active === el("prompt"));
-  const result = renderHistoryPage(history, sid);
+  clearTranscript(active === el("prompt"), true);
+  const result = renderHistoryPage(page.data, sid);
+  earlierHistory = {sid, mode, token, cursor:page.next_cursor, ids:result.renderedTurnIds, busy:false};
   if (topic && document.activeElement === document.body) {
     const editor = el("messages").querySelector('[data-intent-id="' + CSS.escape(topic) + '"] > .intent-answer > .intent-reply textarea');
     if (editor) {
@@ -3826,19 +3895,15 @@ function renderHistoryPage(history, sid, fragment = null, older = false) {
     let userArticle = null;
     if (turn.input?.content) {
       const msgRole = (turn.sender_owner_id && turn.is_self === false) ? "peer" : "user";
-      userArticle = appendMessage(msgRole, turn.input.content, turn.input.attachments, turn.created_at, turn.sender_name).parentElement;
+      userArticle = appendMessage(msgRole, turn.input.content, turn.input.attachments, turn.created_at, turn.sender_name, fragment).parentElement;
       if (turn.turn_id) {
         userArticle.dataset.turnId = turn.turn_id;
-      }
-      if (fragment) {
-        fragment.append(userArticle);
       }
       contextMarker(userArticle, turn.context_event);
     }
     if (!turn.human_only && (turn.message?.content || turn.message?.images?.length || turn.message?.attachments?.length
         || retryable.has(turn.status) || turn.notices?.length || turn.work_history?.items?.length)) {
-      const text = appendMessage("assistant", turn.message?.content || "", turn.message?.images, responseTime(turn));
-      if (fragment) fragment.append(text.parentElement);
+      const text = appendMessage("assistant", turn.message?.content || "", turn.message?.images, responseTime(turn), null, fragment);
       if (turn.turn_id) text.parentElement.dataset.turnId = turn.turn_id;
       const article = text.parentElement;
       if (turn.created_at) article.dataset.turnCreated = turn.created_at;
@@ -4488,8 +4553,9 @@ function approvalCard(path, approval) {
   const skillChecks=[];
   if(approval.skill_edit){
     card.setAttribute("aria-label","스킬 수정 승인");
+    const accept = approval.sdk_expansion ? "수정 및 이후 실행 허용" : "이 세션에서 수정 허용";
     choices.splice(0,2,["deny","거절"],approval.skill_choices?
-      ["skill_choices","이 세션에서 선택한 스킬 수정 허용"]:["allow","이 세션에서 수정 허용"]);
+      ["skill_choices",approval.sdk_expansion ? "선택한 스킬 수정 및 이후 실행 허용" : "이 세션에서 선택한 스킬 수정 허용"]:["allow",accept]);
     for(const item of approval.skill_choices||[]){
       const check=optionCheck(card,item.name,false);
       skillChecks.push([item.id,check]);
@@ -5340,6 +5406,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
       drawAttachments();
       keepOpen = true;
     }
+    const visibleMessage = clarificationTurn ? (turn.input?.content || "") : message;
     const sentFiles = turn.input?.attachments?.length ? turn.input.attachments : files;
     if (turn.human_only) {
       if (token === viewToken && selected?.session_id === targetSession.session_id) {
@@ -5357,7 +5424,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
     const isFollowupQueued = activeTurnsFor(targetSession.session_id).some((item) => !item.superseded);
     if (token === viewToken && selected?.session_id === targetSession.session_id) {
       if (!isFollowupQueued) {
-        userEl = appendMessage("user", message, sentFiles, turn.created_at).parentElement;
+        if (visibleMessage) userEl = appendMessage("user", visibleMessage, sentFiles, turn.created_at).parentElement;
         textEl = appendMessage("assistant", "");
         if (!topicParent) scrollToEnd();
         else followLatest = false;
@@ -5366,7 +5433,7 @@ async function sendMessage(message, { keepOpen = false, clarificationTurn = null
     }
     sending = false;
     void startBackgroundTurn(targetSession.session_id, turn.turn_id, turn.status,
-      { content: message, attachments: files, intent_parent:payload.intent_parent }, { userEl, textEl, createdAt: turn.created_at });
+      { content: visibleMessage, attachments: files, intent_parent:payload.intent_parent }, { userEl, textEl, createdAt: turn.created_at });
     return true;
   } finally {
     sending = false;
@@ -10064,7 +10131,7 @@ const resultCenter=(()=>{
     body.append(article);article.append(text);
     renderMessage(text,item.message?.content||"실행 결과가 없습니다.");
     appendImages(article,item.message?.images||[],true);
-    appendDownloads(article,item.message?.attachments);
+    appendDownloads(article,item.message?.attachments,true,false);
     footer.append(control("결과 삭제",async()=>{if(await change("delete",{ids:[id]}))await back();},"danger-text"));
     await change("read",{ids:[id]});
   }

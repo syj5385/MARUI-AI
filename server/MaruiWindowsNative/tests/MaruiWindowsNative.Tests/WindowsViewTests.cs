@@ -31,14 +31,6 @@ public class WindowsViewTests
     {
         public TaskCompletionSource<HttpResponseMessage> Final { get; } = new();
 
-        public string? MemoryAnswer { get; private set; }
-
-        private async Task<HttpResponseMessage> AnswerMemory(HttpRequestMessage request, CancellationToken ct)
-        {
-            MemoryAnswer = Str(ParseObject(await request.Content!.ReadAsStringAsync(ct)), "choice");
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
-        }
-
         public string? CreatedStyle { get; private set; }
         public bool? RequestedIntent { get; private set; }
 
@@ -118,7 +110,6 @@ public class WindowsViewTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            if (request.RequestUri!.AbsolutePath == "/v1/sessions/demo/tool-jobs/mem/answer") return AnswerMemory(request,ct);
             if (request.RequestUri!.AbsolutePath == "/v1/sessions/thread/chat") return FollowUp(request,ct);
             if (request.RequestUri!.AbsolutePath == "/v1/sessions/demo/turns/test/approvals/sample") return Approve(request,ct);
             if (request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath == "/v1/sessions/demo/schedules/plan1/notification")
@@ -175,8 +166,14 @@ public class WindowsViewTests
                        "message":{"content":"연결 후 응답"}}
                     ]}
                     """,
+                "/v1/sessions/pick" => """{"session_id":"pick","chat_style":"original"}""",
+                "/v1/sessions/pick/tool-jobs" => """{"jobs":[]}""",
+                "/v1/sessions/pick/history" => """
+                    {"data":[{"turn_id":"ask","status":"completed","input":{"content":"질문"},
+                      "message":{"content":"어느 날인가요?","clarification":{"question":"어느 날인가요?","options":["내일","모레"]}}}]}
+                    """,
+                "/v1/sessions/pick/chat" => """{"turn_id":"chosen","status":"completed","input":null,"message":{"content":"진행합니다."}}""",
                 "/v1/sessions/demo" => """{"session_id":"demo","pending_turns":[{"turn_id":"live","status":"running","input":{"content":"새 질문"}}]}""",
-                "/v1/sessions/demo/tool-jobs" when MemoryAnswer is null => """{"jobs":[{"job_id":"job1","turn_id":"old","status":"completed","name":"데이터 집계","result":"완료"},{"job_id":"mem","turn_id":"old","status":"running","question":{"id":"review","kind":"memory_consent","question":"기억문서 수정 승인 · 회의 정리\n대상 meetings/notes.md","choices":["이번만 허용","항상 승인","취소"]}}]}""",
                 "/v1/sessions/demo/tool-jobs" => """{"jobs":[{"job_id":"job1","turn_id":"old","status":"completed","name":"데이터 집계","result":"완료"}]}""",
                 "/v1/sessions/demo/history" => """{"data":[{"turn_id":"old","created_at":"2026-01-01T00:00:00Z","completed_at":"2026-01-01T00:01:00Z","intent_chip":{"title":"저장된 요청","keywords":["오늘","일정"]},"status":"completed","message":{"content":"저장된 답변"},"input":{"content":"질문","attachments":[{"name":"사진.jpg","kind":"image","url":"/photo"},{"name":"문서.pdf","kind":"file","url":"/pdf"}]}}]}""",
                 "/v1/sessions/demo/turns/live/events" => """
@@ -368,19 +365,30 @@ public class WindowsViewTests
             Find<Button>(setupHost).Single(b => Equals(b.Content, "제출")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Flush();
             Assert.Contains(Find<TextBlock>(setupHost), label => label.Text == "첫 설정을 저장했어요.");
+            var pick = chat.OpenSessionAsync("pick");
+            Flush();
+            Assert.True(pick.IsCompletedSuccessfully);
+            var form = Assert.Single(Find<ClarificationControl>(chat));
+            var option = Find<CheckBox>(form).First();
+            Assert.Equal(2, Find<System.Windows.Shapes.Ellipse>(option).Count());
+            var sendChoice = Find<Button>(form).Single(b => Equals(b.Content, "답변 보내기"));
+            Assert.False(sendChoice.IsEnabled);
+            option.IsChecked = true;
+            chat.RefreshView();
+            Flush();
+            Assert.Same(form, Assert.Single(Find<ClarificationControl>(chat)));
+            Assert.True(sendChoice.IsEnabled);
+            sendChoice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Flush();
+            Assert.Empty(Find<ClarificationControl>(chat));
+            Assert.DoesNotContain(Find<TextBlock>(chat), b => b.Text == "내일");
+            Assert.Contains(Find<RichTextBox>(chat), r =>
+                new TextRange(r.Document.ContentStart, r.Document.ContentEnd).Text.Trim() == "진행합니다.");
             var load = chat.OpenSessionAsync("demo");
             Flush();
             Assert.True(load.IsCompletedSuccessfully);
             Assert.Contains(Find<RichTextBox>(chat), r =>
                 new TextRange(r.Document.ContentStart, r.Document.ContentEnd).Text.Trim() == "생성 중");
-            var consentPanel = (StackPanel)chat.FindName("ConsentList");
-            var consentButtons = Find<Button>(consentPanel).ToList();
-            Assert.Equal(new[]{"이번만 허용","항상 승인","취소"}, consentButtons.Select(b=>b.Content as string));
-            Snapshot(panel,"memory-consent");
-            consentButtons[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Flush();
-            Assert.Equal("항상 승인",handler.MemoryAnswer);
-            Assert.Empty(Find<Button>(consentPanel));
             var live = Assert.Single(Find<LiveProgress>(chat));
             Assert.Contains(Find<TextBlock>(chat),b=>b.Text=="마루이");
             Assert.Equal(3,Find<System.Windows.Shapes.Ellipse>(live).Count());
@@ -563,6 +571,13 @@ public class WindowsViewTests
                 Flush();
                 return card;
             }
+            var expansion = new ApprovalCardControl(gateway, theme, "demo", Obj("turn_id","test"),
+                Obj("id","sample","skill_edit",true,"sdk_expansion",true,"single_use",true,
+                    "details","추가 SDK · gateway.network"), _ => {}, () => {});
+            surface.Children.Add(expansion);
+            Flush();
+            Assert.Contains(Find<Button>(expansion), b => Equals(b.Content,"수정 및 이후 실행 허용"));
+            Assert.DoesNotContain(Find<Button>(expansion), b => Equals(b.Content,"이 세션에서 수정 허용"));
             var verified = Approval(false,false);
             Snapshot(surface,"verified-tool");
             ClickChip(Find<Button>(verified).Single(b => Equals(b.Content,"자동 승인")));
@@ -1245,6 +1260,7 @@ public class WindowsViewTests
             ClickChip(Find<Button>(list).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="결과.pdf (2번째 파일) 다운로드"));
             Assert.Equal("/second",chosenDownload);
             surface.Children.Clear();
+            CheckCardInputFocus(surface, Flush);
             using(var card = new HtmlCardControl(gateway,theme,Obj("name","확인용"),sampleFiles))
             {
                 surface.Children.Add(card);
@@ -1257,6 +1273,28 @@ public class WindowsViewTests
                 Assert.True(Find<Button>(card).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="추가.txt 다운로드").IsVisible);
                 ClickChip(button);
                 Assert.DoesNotContain(Find<Button>(card),b=>b.IsVisible&&System.Windows.Automation.AutomationProperties.GetName(b).EndsWith("다운로드"));
+                surface.Children.Clear();
+            }
+            using (var folded = new HtmlCardControl(gateway, theme, Obj("name","나의 메모.marui.json",
+                "url","/invalid","preview","ui"), folded:true))
+            {
+                surface.Children.Add(folded);
+                Flush();
+                var cover = Assert.Single(Find<CardGlowBorder>(folded));
+                Assert.IsType<LinearGradientBrush>(cover.BorderBrush);
+                Assert.InRange(cover.ActualHeight, 123, 125);
+                Assert.Contains(Find<TextBlock>(folded), b => b.Text == "나의 메모");
+                Assert.DoesNotContain(Find<Button>(folded), b => Equals(b.Content, "다시 시도"));
+                Snapshot(surface, "preview-folded");
+                ClickChip(Find<Button>(folded).Single(b => Equals(b.Content,"펼치기")));
+                Flush();
+                var expanded = window.OwnedWindows.Cast<Window>().Single(w => w.Title == "나의 메모.marui.json");
+                expanded.Close();
+                Flush();
+                ClickChip(Find<Button>(folded).Single(b => Equals(b.Content,"열기")));
+                Flush();
+                Assert.DoesNotContain(Find<Button>(folded), b => Equals(b.Content, "열기"));
+                Assert.Contains(Find<Button>(folded), b => Equals(b.Content, "다시 시도") && b.IsVisible);
                 surface.Children.Clear();
             }
             using (var broken = new HtmlCardControl(gateway, theme, Obj("name","잘못된 경로","url","/invalid")))
@@ -1387,6 +1425,52 @@ public class WindowsViewTests
         Assert.False(ChatPaneControl.ShouldSubmit(editor, Input.Key.Enter, Input.ModifierKeys.Control, false));
         Assert.False(ChatPaneControl.ShouldSubmit(editor, Input.Key.Enter, Input.ModifierKeys.None, true));
         editor.Text = original;
+    }
+
+    private sealed class ChatScrollProbe : ScrollViewer
+    {
+        public int LeftDowns { get; private set; }
+        protected override void OnMouseLeftButtonDown(Input.MouseButtonEventArgs e)
+        {
+            LeftDowns++;
+            base.OnMouseLeftButtonDown(e);
+        }
+    }
+
+    private static void CheckCardInputFocus(Grid surface, Action flush)
+    {
+        // Model the composition control forwarding the click without consuming it.
+        var browser = new Border { Focusable = true, Background = Brushes.White };
+        var scroll = new ChatScrollProbe { Content = browser, Focusable = true };
+        surface.Children.Add(scroll);
+        flush();
+        int clicks = 0, rightClicks = 0, wheels = 0;
+        browser.MouseDown += (_, e) =>
+        {
+            if (e.ChangedButton != Input.MouseButton.Left) return;
+            clicks++;
+            browser.Focus();
+        };
+        scroll.MouseDown += (_, e) => { if (e.ChangedButton == Input.MouseButton.Right) rightClicks++; };
+        scroll.PreviewMouseWheel += (_, _) => wheels++;
+        void Press(Input.MouseButton button) =>
+            browser.RaiseEvent(new Input.MouseButtonEventArgs(Input.Mouse.PrimaryDevice, Environment.TickCount, button)
+                { RoutedEvent = Input.Mouse.MouseDownEvent });
+
+        Press(Input.MouseButton.Left);
+        Assert.Equal(1, scroll.LeftDowns);
+        HtmlCardControl.KeepBrowserClick(browser);
+        Press(Input.MouseButton.Left);
+        flush();
+        Assert.Equal(2, clicks);
+        Assert.Equal(1, scroll.LeftDowns);
+        Assert.True(browser.IsKeyboardFocusWithin);
+        Press(Input.MouseButton.Right);
+        browser.RaiseEvent(new Input.MouseWheelEventArgs(Input.Mouse.PrimaryDevice, Environment.TickCount, -120)
+            { RoutedEvent = Input.Mouse.PreviewMouseWheelEvent });
+        Assert.Equal(1, rightClicks);
+        Assert.Equal(1, wheels);
+        surface.Children.Clear();
     }
 
     private static void CheckTrayMenu(TestApp app, Action flush)

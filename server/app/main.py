@@ -1372,21 +1372,6 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             raise ApiError("key_edit_forbidden", 409)
         return await packages.load(db, owner_id)
 
-    @app.get("/v1/admin/keys/{owner_id}/memory-grants")
-    async def memory_grants(owner_id: str, _=ConsoleAdmin):
-        from . import tool_memory
-        async with db.lock:
-            return await tool_memory.settings(db, owner_id, await key_skills(owner_id))
-
-    @app.put("/v1/admin/keys/{owner_id}/memory-grants")
-    async def save_memory_grants(owner_id: str, body: dict, _=ConsoleAdmin):
-        from . import tool_memory
-        try:
-            async with db.tx():
-                return await tool_memory.settings(db, owner_id, await key_skills(owner_id), body)
-        except (SheetsMcpError, ServiceMemoryError) as exc:
-            raise ApiError(exc.code, 409 if exc.code == "memory_grants_conflict" else 422) from None
-
     def skill_files(entry, previous):
         files = [file.model_dump(exclude_none=True) for file in entry.files] if entry.files is not None else previous
         paths = {file["path"].casefold() for file in files}
@@ -1673,19 +1658,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
         return {"accepted":True}
 
     @app.get("/v1/sessions/{session_id}/tool-jobs")
-    async def session_jobs(session_id: str, memory_only: bool = False, who=Owner):
+    async def session_jobs(session_id: str, who=Owner):
         owner = who["owner_id"]
         async with db.lock:
             await session_row(owner,session_id)
-            if memory_only:
-                pending = []
-                for jid, (prompt, answer) in list(db.tool_runtime.questions.items()):
-                    if prompt.get("kind") != "memory_consent" or answer.done() or prompt["expires"] <= time.time():
-                        continue
-                    if await db.one("""SELECT 1 FROM tool_jobs WHERE job_id=? AND owner_id=? AND session_id=?
-                            AND finished IS NULL AND cancel=0""", (jid, owner, session_id)):
-                        pending.append(dict(job_id=jid, question=prompt))
-                return JSONResponse({"jobs":pending},headers={"Cache-Control":"no-store"})
             rows = await db.all("""SELECT *,job_id IN (SELECT job_id FROM tool_network_jobs) AS net FROM tool_jobs WHERE owner_id=? AND session_id=?
                 AND ((request_id NOT LIKE 'scheduled:%' AND request_id NOT LIKE 'live:%' AND background) OR finished IS NULL) ORDER BY (finished IS NULL) DESC,created DESC LIMIT 100""",
                 (owner,session_id))
@@ -2440,6 +2416,12 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
             (SELECT model FROM sessions WHERE session_id=?) AS model""",
             (result["turn_id"], result["turn_id"], result["turn_id"], result["session_id"]))
         item = view_turn(result, json.loads(metric["timings"]) if metric["timings"] else None)
+        if (item["message"] or {}).get("clarification") and await db.one("""
+                SELECT 1 FROM turns WHERE session_id=? AND ordinal>? AND archived=0
+                AND superseded_by_turn_id IS NULL
+                AND NOT EXISTS (SELECT 1 FROM plan_steps WHERE turn_id=turns.turn_id) LIMIT 1""",
+                (result["session_id"], result["ordinal"])):
+            item["message"].pop("clarification")
         if metric["resumed"]:
             parent = await secure_actions.resume_parent(db, result["session_id"], result["turn_id"])
             if parent:
@@ -3302,13 +3284,15 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                     row = await turn_row(session_id, tid)
                     human_only_turn = dict(await current_turn(row, viewer_owner=owner), input=turn_input_payload(session_id, row))
                 elif not tid:
+                    prompt = None
                     if body.reply_to_clarification is not None:
                         latest = await db.one("""SELECT turn_id, status, output FROM turns
                             WHERE session_id=? AND superseded_by_turn_id IS NULL AND archived=0
                               AND NOT EXISTS (SELECT 1 FROM plan_steps WHERE turn_id=turns.turn_id)
                             ORDER BY ordinal DESC LIMIT 1""", (session_id,))
+                        prompt = latest and chat_plan.clarification(latest["output"])
                         if (not latest or latest["turn_id"] != body.reply_to_clarification
-                                or latest["status"] != "completed" or not chat_plan.clarification(latest["output"])):
+                                or latest["status"] != "completed" or not prompt):
                             raise ApiError("clarification_outdated", 409, "이미 이어진 대화입니다. 최신 메시지를 확인해 주세요.")
                     if session["status"] not in {"active", "idle"}:
                         if shared_meta:
@@ -3348,6 +3332,10 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
                             "UPDATE turns SET sender_owner_id=?, sender_name=?, display_input=? WHERE turn_id=?",
                             (owner, shared_meta["my_name"], display_input_encoded, tid),
                         )
+                    elif prompt and isinstance(message, str):
+                        # JSON null suppresses just the bubble. SQL NULL would fall back to raw input.
+                        visible = chat_plan.clarification_display(prompt, message)
+                        await db.run("UPDATE turns SET display_input=? WHERE turn_id=?", (encoded(visible), tid))
                     if intent_enabled:
                         retry_source = getattr(request.state, "retry_source", None)
                         if retry_source and retry_source.get("topic_no"):
@@ -3589,8 +3577,24 @@ def create_app(store=None, backend=None, antigravity=None, sheets_mcp=None):
 
     @app.get("/v1/sessions/{session_id}/history")
     async def history(session_id: str, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0),
-                      include_incomplete: bool = False, who=Owner):
-        return await list_turns(who["owner_id"], session_id, limit, offset, history=True, include_incomplete=include_incomplete)
+                      include_incomplete: bool = False, who=Owner, recent: Literal["turns","topics"] | None = None,
+                      cursor: str | None = Query(None, min_length=1, max_length=1024)):
+        if not recent and not cursor:
+            return await list_turns(who["owner_id"], session_id, limit, offset, history=True, include_incomplete=include_incomplete)
+        if not recent or offset:
+            raise ApiError("invalid_history_cursor", 400)
+        from . import history_pages
+        owner = who["owner_id"]
+        async with db.lock:
+            session, shared = await session_row_for_member(owner, session_id)
+            topics = not shared and (session.get("chat_style") or ("intent" if recent=="topics" else "original"))=="intent"
+            try:
+                rows, more = await history_pages.page(db,owner,session_id,topics,include_incomplete,limit,cursor)
+            except ValueError:
+                raise ApiError("invalid_history_cursor", 400) from None
+            items = [dict(await current_turn(row, viewer_owner=owner), input=turn_input_payload(session_id,row))
+                     for row in rows]
+        return {"data": items, "next_cursor": more}
 
     @app.get("/v1/sessions/{session_id}/turns")
     async def turns(session_id: str, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0), who=Owner):

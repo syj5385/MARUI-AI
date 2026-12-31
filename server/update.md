@@ -4,6 +4,40 @@
 
 ## 2026-12-31 (KST)
 
+### 시각화 카드 열기
+
+- 시각화 카드는 처음에 생성 중과 같은 크기와 테마 색상의 사각형 안에 이름과 ‘열기’만 표시합니다. ‘열기’를 누르면 대화 안에서 본문을 볼 수 있습니다. 오른쪽 위 ‘펼치기’로 바로 크게 볼 수도 있습니다. 큰 화면을 닫으면 이전 상태로 돌아갑니다. 열어 둔 상태는 현재 대화방을 나가면 초기화됩니다. 보안 입력, 승인 요청과 실시간 영상은 기존 방식으로 표시합니다.
+
+### SDK 추가와 이후 실행을 한 번에 승인
+
+- 일반 대화에서 AI가 스킬을 수정하거나 복원하면서 도구에 SDK 작업을 추가하면 기존 수정 승인 여부와 관계없이 추가 항목이 표시됩니다. **수정 및 이후 실행 허용**을 누르면 검증과 저장에 성공한 해당 도구의 이후 실행도 자동 승인됩니다. 승인만으로 도구가 실행되지는 않습니다. 다른 SDK 작업을 추가하면 다시 확인합니다. 비활성 상태, 채널 제한, 패키지 설치와 계정 확인은 유지됩니다.
+- 웹·Android·Windows의 승인 카드에 적용했습니다. 거절, 검증 실패 또는 승인 대기 중 설정 변경 시 새 실행 승인을 저장하지 않습니다.
+
+### 선택형 질문의 제출과 표시
+
+- Windows에서 둥근 선택 표시를 사용합니다. 답변이 접수되면 질문 카드를 닫고 다시 열어도 이미 답한 카드는 표시하지 않습니다.
+- 웹과 Android 및 Windows 개인 일반 대화에서 새로 제출하는 선택 항목은 모델에 전달하되 내 말풍선에는 직접 작성한 추가 의견만 표시합니다. 기존 대화 원문은 그대로 유지됩니다.
+
+### 스킬의 일반 기억문서 접근
+
+- 개인 일반 대화에서 기존·신규 설치 스킬에 선언된 목록 조회, 읽기, 폴더·파일 생성, 추가, 수정, 삭제를 별도 기억문서 승인 없이 실행합니다. 경로별 제한과 변경 후 재승인, 키 관리의 권한 화면을 제거했습니다. 검색 제외 폴더도 대상입니다.
+- 키와 세션 격리, 도구 버전 및 선언 검사, 지침 파일 보호, 수정·삭제 버전 확인, 중복 제출 방지와 변경 이력을 유지합니다.
+
+### Android 화면 테스트의 업데이트 확인 격리
+
+- Robolectric에서 앱 시작 시 실제 릴리스에 따라 업데이트 안내가 나타나지 않도록 기본 응답을 고정했습니다. 전용 업데이트 테스트와 배포 앱의 GitHub Release·Gateway 조회는 유지합니다.
+
+### Windows 시각화 카드 입력 포커스
+
+- WebView2가 처리한 왼쪽 클릭으로 상위 스크롤 영역이 포커스를 가져가지 않도록 했습니다. 펼친 창은 원래 채팅 창을 비활성화하지 않고 기존 카드 문서를 사용합니다.
+- WPF 클릭 전달 회귀 테스트를 추가했습니다. Chromium 예제 카드에서 기본 크기와 펼친 크기의 한글 입력과 날짜 선택을 확인했습니다. 사용자 카드와 Windows 실기기 입력은 확인하지 못했습니다. Gateway와 모델 도구 사용 규칙은 그대로입니다.
+
+### Load older messages on demand
+
+- Web, Android native and Windows native fetch the latest 30 turns or 30 complete topics in one history request. The next page is bound to the reader, session, display mode and initial upper ordinal. Running turns still arrive through session state. Older clients can continue using offsets.
+- The display endpoint does not change message storage, inference, context boundaries, model tools or personal instructions. The separate smart-home assistant keeps a local conversation and does not page this endpoint.
+- Tested paging, concurrent additions, scope checks, secure continuations and context preservation. Chromium covered both layouts at two widths. Android unit tests covered position retention. Windows Core tests and WPF cross-compilation passed. Physical devices, Windows desktop scrolling and delayed media resizing remain unverified.
+
 ### Native updates from GitHub Releases
 
 - Fixed the macOS Bash 3.2 empty-array failure in PR #99 by passing the installer directory directly to the metadata signer. The release workflow now attaches separate Android and signed Windows manifests, including on joint releases.

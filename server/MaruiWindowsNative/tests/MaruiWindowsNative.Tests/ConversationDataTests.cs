@@ -37,12 +37,15 @@ public class ConversationDataTests
 
     private sealed class HistoryPages : HttpMessageHandler
     {
+        public int Calls;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            Calls++;
             Assert.Equal(HttpMethod.Get, request.Method);
-            var page = request.RequestUri!.Query.EndsWith("offset=0")
-                ? """{"data":[{"turn_id":"first"}],"next_offset":100}"""
-                : """{"data":[{"turn_id":"last","message":{"content":"마지막 답변"}}],"next_offset":null}""";
+            Assert.Contains("limit=30&recent=topics",request.RequestUri!.Query);
+            var page = request.RequestUri.Query.EndsWith("cursor=prior")
+                ? """{"data":[{"turn_id":"first"}],"next_cursor":null}"""
+                : """{"data":[{"turn_id":"last","message":{"content":"마지막 답변"}}],"next_cursor":"prior"}""";
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(page) });
         }
     }
@@ -53,10 +56,15 @@ public class ConversationDataTests
         using var handler = new HistoryPages();
         using var gateway = new GatewayClient("https://gateway.test", handler);
         var session = ParseObject("""{"pending_turns":[{"turn_id":"last"},{"turn_id":"new","status":"running"}]}""");
-        var turns = await ConversationData.HistoryAsync(gateway, "sess_test", session);
-        Assert.Equal(3, turns.Count);
-        Assert.Equal("마지막 답변", ConversationData.Answer(turns[1]));
-        Assert.True(IsRunning(turns[2]));
+        var latest = await ConversationData.HistoryAsync(gateway,"sess_test",session,true);
+        Assert.Equal(1,handler.Calls);
+        Assert.Equal(2,latest.Turns.Count);
+        Assert.Equal("마지막 답변",ConversationData.Answer(latest.Turns[0]));
+        Assert.True(IsRunning(latest.Turns[1]));
+        var older = await ConversationData.HistoryAsync(gateway,"sess_test",session,true,latest.Cursor);
+        Assert.Single(older.Turns);
+        Assert.Empty(older.Cursor);
+        Assert.Equal(2,handler.Calls);
     }
 
     [Fact]

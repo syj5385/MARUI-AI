@@ -91,6 +91,49 @@ public class ConversationTest {
         fail("화면 상태 변경 시간 초과");
     }
 
+    @Test public void openingHistoryFetchesOnlyOnePageAndPrependingKeepsPosition() throws Exception {
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=controller.get();
+            List<String> pages=new CopyOnWriteArrayList<>();
+            Fake fake=new Fake() {
+                @Override JSONObject request(String url,String method,Object body,String key) throws Exception {
+                    if (!url.contains("/history?")) return super.request(url,method,body,key);
+                    pages.add(url);
+                    boolean previous=url.contains("cursor=older");
+                    JSONArray data=new JSONArray();
+                    int start=previous?1:31;
+                    for (int i=start;i<start+30;i++) data.put(obj("turn_id","turn"+i,"status","completed",
+                            "input",obj("content","question "+i),"message",obj("content","answer "+i)));
+                    return obj("data",data,"next_cursor",previous?JSONObject.NULL:"older");
+                }
+            };
+            a.account=a.getSharedPreferences("page-test",0);
+            a.api=fake;
+            a.connected=true;
+            a.models.add(fake.model);
+            a.findViewById(R.id.login).setVisibility(View.GONE);
+            a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
+            Chat c=a.primary;
+            c.open(second);
+            await(()->c.transcript.items.size()==30);
+            assertEquals(1,pages.size());
+            assertTrue(pages.get(0).endsWith("limit=30&recent=turns"));
+            c.history.keepPosition(0,-8);
+            checkPaneWidth(a,a.theme.dp(640));
+            int before=c.history.findViewByPosition(0).getTop();
+            c.loadEarlier();
+            c.loadEarlier();
+            await(()->c.transcript.items.size()==60);
+            checkPaneWidth(a,a.theme.dp(640));
+            assertEquals(before,c.history.findViewByPosition(30).getTop());
+            assertEquals(30,c.transcript.find("turn31"));
+            assertEquals(0,c.transcript.find("turn1"));
+            c.loadEarlier();
+            assertEquals(2,pages.size());
+            assertTrue(pages.get(1).endsWith("cursor=older"));
+        }
+    }
+
     private static void checkPaneWidth(MainActivity a, int width) {
         int height = a.theme.dp(720);
         a.panes.measure(
@@ -110,40 +153,6 @@ public class ConversationTest {
             assertEquals(
                     paneWidth - composer.getPaddingLeft() - composer.getPaddingRight(),
                     pane.findViewById(R.id.box).getWidth());
-        }
-    }
-
-    @Test
-    public void memoryReviewInChat() throws Exception {
-        try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
-            MainActivity a = controller.get();
-            Fake f = new Fake() {
-                @Override JSONObject request(String path, String method, Object body, String key) throws Exception {
-                    if (path.endsWith("/tool-jobs/mem/answer")) {
-                        clarificationReply = (JSONObject)body;
-                        return obj("accepted",true);
-                    }
-                    return super.request(path,method,body,key);
-                }
-            };
-            a.api = f;
-            a.account = a.getSharedPreferences("demo",0);
-            a.connected = true;
-            a.models.add(f.model);
-            a.findViewById(R.id.login).setVisibility(View.GONE);
-            a.findViewById(R.id.shell).setVisibility(View.VISIBLE);
-            Chat c = a.primary;
-            c.open(second);
-            await(() -> second.equals(c.sid()) && c.send.isEnabled());
-            c.transcript.upsert(obj("turn_id","saved","status","completed","message",obj("content","회의록")), true);
-            JSONObject q = obj("kind","memory_consent","id","check","question","기억문서 수정 승인",
-                    "choices",new JSONArray().put("이번만 허용").put("항상 승인").put("취소"));
-            c.transcript.jobs(List.of(obj("job_id","mem","turn_id","saved","status","running","question",q)));
-            await(() -> CardTest.find(c.list, "항상 승인") != null);
-            assertNotNull(CardTest.find(c.list,"취소"));
-            CardTest.find(c.list,"이번만 허용").performClick();
-            await(() -> f.clarificationReply != null);
-            assertEquals("이번만 허용", str(f.clarificationReply,"choice"));
         }
     }
 
@@ -196,6 +205,7 @@ public class ConversationTest {
             assertEquals(2, Collections.frequency(f.calls, "POST " + Gateway.S + "/" + second + "/chat"));
             assertEquals("source", str(f.clarificationReply, "reply_to_clarification"));
             assertEquals("승인\n\n추가 의견: 확인했어요", str(f.clarificationReply, "message"));
+            assertTrue(c.transcript.items.get(1).isNull("input"));
             assertEquals("초안 유지", c.prompt.getText().toString());
             await(() -> CardTest.find(c.list, "답변 보내기") == null);
         }

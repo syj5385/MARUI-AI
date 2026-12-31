@@ -42,18 +42,18 @@ FILES = {
     "gateway.file.move":"path, token, target -> move without overwriting",
     "gateway.file.delete":"path, token -> move to trash only",
     "gateway.file.attach":"path, token -> stage regular workspace file (printable basename up to 180 characters, no leading dot or .marui.json). Check returned file for numbered duplicates.",
-    "gateway.card":"name, actions [{id,label,tool_id,version,inputs:[{id,label,kind}]}] -> interactive attachment. attached=true confirms staging only. Chat already displays a final Markdown card. Use a dedicated card only when useful and never duplicate it. Let chat confirm display. Never repeat writes to refresh. Supports html, inline, stream and actions targeting Python or tool_id+version. Keep controls responsive. Inherit the card font, use rem/em and preserve input on marui-theme-change. Chat applies the user-selected maximum width and fits a single data-marui-content visual block. Keep all controls in a separate sibling data-marui-controls block at normal size. Each expandable preview has its own full screen and back controls. The Markdown answer stays inline. Use natural height without internal scrolling. Chat draws the outer frame. Never imitate the credential card or collect passwords.",
+    "gateway.card":"name (1-60 ASCII letters, digits, _ or - without .marui.json), actions [{id,label,tool_id,version,inputs:[{id,label,kind}]}] -> interactive attachment. attached=true confirms staging only. Chat shows the card name with 열기 and 펼치기. Do not add duplicate open controls. Chat already displays a final Markdown card. Use a dedicated card only when useful and never duplicate it. Let chat confirm display. Never repeat writes to refresh. Supports html, inline, stream and actions targeting Python or tool_id+version. Keep controls responsive. Inherit the card font, use rem/em and preserve input on marui-theme-change. Chat applies the user-selected maximum width and fits a single data-marui-content visual block. Keep all controls in a separate sibling data-marui-controls block at normal size. Each expandable preview has its own full screen and back controls. The Markdown answer stays inline. Use natural height without internal scrolling. Chat draws the outer frame. Never imitate the credential card or collect passwords.",
 }
 MEMORY = {
     "gateway.memory.list": "Optional folder path ending / and offset -> items with path and revision or kind=folder. Follow next_offset when present.",
-    "gateway.memory.mkdir": "path -> status, path. Create an empty folder with parents. Requires skill trust or a folder grant.",
+    "gateway.memory.mkdir": "path -> status, path. Create an empty folder with parents.",
     "gateway.memory.delete": "path, expected_revision from list/read -> deleted status. Explicit user request only. Single file, no folder deletion.",
     "gateway.memory.read": "path, optional character offset and expected_revision -> content (4096 chars), revision, next_offset or null.",
     "gateway.memory.append": "path, content (include your own newline), optional expected_revision -> status, revision. Existing document only.",
     "gateway.memory.create": "path, content -> status, revision. Creates missing parents. Include YAML description front matter under knowledge/. Never overwrites.",
     "gateway.memory.update": "path, content (full Markdown), expected_revision from read -> status, revision. Reload on conflict.",
 }
-SDK.update({k: v + " Private general chat only. Trusted skills can list, read, mkdir, create and append in general memory folders. Otherwise use administrator path grants. Update and delete require independent chat consent. Skill edits reset approvals. No secrets. One write per path per job or card action." for k,v in MEMORY.items()})
+SDK.update({k: v + " Private general chat only. Installed skills can use declared operations in all ordinary memory folders of this key without memory grants or reapproval after edits. No secrets. One write per path per job or card action." for k,v in MEMORY.items()})
 SDK.update(FILES)
 SDK.update(SQLITE)
 GENERAL=GENERAL.union(MEMORY,STATE,FILES,SQLITE,{"gateway.ai.infer"})

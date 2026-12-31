@@ -33,8 +33,11 @@ final class Page {
 
     SecurePreview inline;
 
-    Page(SecurePreview host) {
-        inline = host;
+    HtmlPreview actionCard;
+
+    Page(Previews.Card host) {
+        if (host instanceof SecurePreview secure) inline = secure;
+        if (host instanceof HtmlPreview html) actionCard = html;
         a = host.a;
         t = a.theme;
         size = Size.NORMAL;
@@ -203,11 +206,13 @@ final class Page {
     }
 
     boolean open() {
+        if (actionCard != null) return !actionCard.disposed;
         if (inline != null) return !inline.disposed;
         return drawer != null ? drawer.menu != null && drawer.menu.p == this : dialog.isShowing();
     }
 
     void close() {
+        if (actionCard != null) return;
         if (inline != null) { inline.protect(false); return; }
         if (drawer != null) {
             if (open()) drawer.close(true);
@@ -686,7 +691,7 @@ final class Page {
 
     void lock(boolean value) {
         saving = value;
-        if (inline != null) return;
+        if (inline != null || actionCard != null) return;
         dialog.setCancelable(!value);
         if (value) dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
         else dialog.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);

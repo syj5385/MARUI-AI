@@ -1391,7 +1391,22 @@ async def test_clarification_waits_and_accepts_one_reply(server, plan_mode):
     answer = {"reply_to_clarification":turn["turn_id"], "message":"터미널\n\n추가 의견: 읽기만"}
     accepted = await server.post(path + "/chat", headers=KEY, json=answer)
     assert accepted.status_code == 200, accepted.text
+    history = (await server.get(path + "/history", headers=KEY)).json()["data"]
+    assert "clarification" not in history[-2]["message"]
+    assert history[-1]["input"]["content"] == "읽기만"
     assert (await server.post(path + "/chat", headers=KEY, json=answer)).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_choice_only_has_no_bubble(server):
+    path = await session(server)
+    question = (await server.post(path+"/chat", headers=KEY, json={"message":"test-clarification"})).json()
+    payload = {"reply_to_clarification":question["turn_id"], "message":"터미널", "async":True}
+    reply = (await server.post(path+"/chat", headers=KEY, json=payload)).json()
+    assert reply["input"] is None
+    db = server.gateway.db
+    row = await db.one("SELECT input FROM turns WHERE turn_id=?", (reply["turn_id"],))
+    assert json.loads(row["input"]) == "터미널"
 
 
 @pytest.mark.asyncio

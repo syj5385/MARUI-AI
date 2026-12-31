@@ -403,11 +403,6 @@ button.plain-icon > svg { flex: none; pointer-events: none; }
 #sdk-dialog h2 { min-width:0; }
 #sdk-dialog input[type=url] { width:100%; min-width:0; box-sizing:border-box; font:inherit; color:inherit; background:transparent; padding:.6rem; }
 
-#sdk-requests, .memory-tool { min-width:0; overflow-wrap:anywhere; }
-.memory-tool { margin-block:12px; }
-.memory-path { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-top:12px; }
-.memory-path > input { flex:1 0 100%; min-width:0; }
-.memory-path label { display:flex; align-items:center; gap:6px; }
 #sdk-admin { overflow-wrap:anywhere; min-width:0; }
 #sdk-admin p { white-space:pre-wrap; }
 

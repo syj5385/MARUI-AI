@@ -15,6 +15,7 @@ public sealed class CardGlowBorder : Border
     private readonly ThemeManager _theme;
     private Storyboard? _glowStoryboard;
     private bool _glowing;
+    private bool _cover;
 
     public CardGlowBorder(ThemeManager theme)
     {
@@ -25,11 +26,12 @@ public sealed class CardGlowBorder : Border
         BorderBrush = ThemeManager.ToBrush(_theme.Current.Border);
     }
 
-    public void SetGlowing(bool active)
+    public void SetGlowing(bool active, bool cover = false)
     {
-        if (_glowing == active) return;
+        if (_glowing == active && !_cover && !cover) return;
+        _cover = cover;
         _glowing = active;
-        if (active)
+        if (active || cover)
         {
             var t = _theme.Current;
             var p = ThemeManager.ToWpfColor(t.Primary);
@@ -49,6 +51,7 @@ public sealed class CardGlowBorder : Border
             BorderThickness = new Thickness(2);
             Background = ThemeManager.ToBrush(t.PrimarySoft.WithAlpha(65));
 
+            if (cover) return;
             var anim = new DoubleAnimation(0.55, 1.0, TimeSpan.FromMilliseconds(950))
             {
                 AutoReverse = true,

@@ -2,6 +2,14 @@
 
 ## 미배포 · 2026-12-31 (KST)
 
+- Start visualization cards folded with the generation colors. Open inline or expand directly, and reset the inline state when leaving the chat.
+
+- Show a combined edit and future execution decision for added SDK operations.
+
+- Keep the selected answer out of private chat bubbles and show only the comment. Remove separate skill memory approval prompts.
+
+- Open 30 turns or complete topics and prepend older pages on upward scroll. Keep the visible row anchored.
+
 - Prefer GitHub Releases, retain the Gateway as a fallback, and verify APK identity, version, size, SHA-256 and release certificate before installation.
 
 - Keep thread focus after hardware Enter. Support continuous answer selection with touch handles and mouse drag, including table cells and Ctrl+C.

@@ -115,7 +115,7 @@ SKILL_GUIDE = skill_authoring.CHAT + " " + (
     "Reuse the same request on lost receipt and check already_saved. The reusable flag alone does not publish. "
     "Respect session-only requests. Only library entries can be directly scheduled. "
     "Read relevant instructions before use. Use SKILL.md (YAML name and description), optional scripts/, references/, assets/. Inspect imported scripts, never execute on install. For skill_apply send arguments.tools as the full name-to-entry mapping (path, input_schema, operations, tests etc.) from skill_read alongside source changes. Omit to preserve, {} to remove all. Keep ambiguous scripts unbound. Reinstallation resets session edit consent. Existing cards and schedules keep their version and recheck current access. Never substitute or retry a missing version. Preserve unchanged names. Check affected_versions. "
-    "Only imported and built-in skills need source consent, once per skill for this session including later requests. Never request separate file permission. "
+    "Imported and built-in skills need source consent once per session. Every edit or restore adding an SDK operation to an entry requires one combined edit and future run approval, even after source consent. Check execution_approved tool IDs after save. Never request separate file permission. "
     "Never retry denied or expired edits. Check saved/unchanged, results and affected_versions. "
     "Search again before use. Offline verification does not execute the requested work. Never repeat uncertain effects."
 )
@@ -155,7 +155,7 @@ def guidance(specs, *, registered=False):
                      "For general management use history or usage before modifying a library tool. Never report an optimization as a successful diagnostic. "
                      "For private general chat knowledge forms use a registered library tool bound to gateway.card. "
                      "Declare gateway.memory.list/read/mkdir/create/append/update/delete individually as needed and mock them in tests. "
-                     "Use /keys → 도구 연결 관리 to trust a reviewed skill for list/read/mkdir/create/append on general data folders, or grant specific paths. Update and delete require separate chat decisions and expected_revision. Editing any skill file resets trust. Do not simulate Gateway consent with gateway.confirm. "
+                     "In private general chat installed tools can use declared operations in all ordinary memory folders of this key without memory approval, even after edits. Use expected_revision for updates and deletes. Do not request trust or simulate consent. "
                      "Write once per path on submission only. Use YAML description for knowledge/ on create and expected_revision on update. "
                      "Show only committed status, handle denial or conflict without an automatic retry. "
                      "Use gateway.state.* for JSON state and gateway.sqlite.* for named key-shared databases. "

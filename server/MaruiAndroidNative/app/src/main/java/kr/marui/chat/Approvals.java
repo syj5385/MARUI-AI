@@ -488,7 +488,7 @@ final class Approvals {
             }
             action(
                     actions,
-                    "선택한 스킬 수정 허용",
+                    data.optBoolean("sdk_expansion") ? "선택한 스킬 수정 및 이후 실행 허용" : "선택한 스킬 수정 허용",
                     s,
                     () -> {
                         if (s.skills.isEmpty()) a.notice("수정을 허용할 스킬을 선택하세요.");
@@ -504,6 +504,7 @@ final class Approvals {
                 actions,
                 data.has("packages")
                         ? "전체 설치 승인"
+                        : data.optBoolean("sdk_expansion") ? "수정 및 이후 실행 허용"
                         : data.has("skill_edit") ? "이 세션에서 수정 허용" : "이번만 허용",
                 s,
                 () -> send.accept("allow"));
