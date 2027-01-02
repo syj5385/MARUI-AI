@@ -154,6 +154,8 @@ async def device_proof(db, request):
         if not await db.run("INSERT OR IGNORE INTO mobile_nonces VALUES(?,?)",(nonce, now+300)):
             return ""
         request.state.mobile_schedule = data.get("mobile_schedule") if data.get("mobile_schedule") in (1, 2, 3) else 0
+        if request.state.mobile_schedule==3 and data.get("phone_edits") is True:
+            request.state.mobile_schedule=4
         request.state.mobile_tools = data.get("native_chat") == 1
         return device
     except Exception:
@@ -275,15 +277,27 @@ def routes(app, service, principal, error):
                     if any(k+"_list" not in names for k in kinds):
                         raise PermissionError
                     if data.get("scheduled"):
-                        if data["action"] == "bind" and "call" in data:
+                        edit_channel, preserve = None, False
+                        if data.get("edit") and (action != "bind" or "call" not in data):
+                            raise PermissionError
+                        if action == "bind" and "call" in data:
                             from . import mobile_chat
-                            await mobile_chat.authorize_binding(service, owner, session_id, device, data)
+                            edit = await mobile_chat.authorize_binding(service, owner, session_id, device, data)
+                            if edit:
+                                if not execution or execution["paused"]:
+                                    raise PermissionError
+                                edit_channel, preserve = edit
                         if action == "bind":
                             if execution:
                                 await db.run("UPDATE mobile_executions SET paused=0 WHERE sid=?", (sid,))
                             else:
                                 sid = await create_execution(db, session, device, job_id)
-                        cursor = await scheduled_tools.device_schedule(db, owner, sid, device, data, revision)
+                        cursor = await scheduled_tools.device_schedule(db, owner, sid, device, data, revision,
+                            preserve_cursor=preserve)
+                        if edit_channel:
+                            descriptor = scheduled_tools.DeviceSchedule.model_validate(data["schedule"])
+                            edit_channel.bound[job_id] = scheduled_tools.device_binding(descriptor, data, revision)
+                            db.rollback_actions.callback(edit_channel.bound.pop, job_id, None)
                         if automate and action in ("plan","review"):
                             state = await scheduled_tools.recurrence_state(db,(owner,device,sid,job_id))
                             start = scheduled_tools.device_window(cursor,state["next_due"],state["remaining"],data["due"])["start"]

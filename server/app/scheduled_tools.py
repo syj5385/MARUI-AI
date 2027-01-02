@@ -763,7 +763,13 @@ async def save_cursor(db, row, slot):
         WHERE owner=? AND device=? AND sid=? AND id=?""", (slot["next"],slot["remaining"],*row))
 
 
-async def device_schedule(db, owner, sid, device, data, revision):
+def device_binding(spec, data, revision):
+    goal = Review(goal=data["goal"], max_steps=0).goal
+    return digest(encoded([spec.model_dump(mode="json", exclude_none=True), data["kind"],
+                           goal, revision, data.get("skill")]))
+
+
+async def device_schedule(db, owner, sid, device, data, revision, *, preserve_cursor=False):
     """Called in the authenticated device transaction. Never enqueue this from schedules.tick."""
     spec = DeviceSchedule.model_validate(data["schedule"])
     row = (owner, device, sid, spec.id)
@@ -779,13 +785,17 @@ async def device_schedule(db, owner, sid, device, data, revision):
                 raise PermissionError
         elif data.get("due") != occurrence:
             raise PermissionError
-    review = Review(goal=data["goal"],max_steps=0)
-    fingerprint = digest(encoded([spec.model_dump(mode="json",exclude_none=True),data["kind"],review.goal,revision,data.get("skill")]))
+    fingerprint = device_binding(spec, data, revision)
     if data["action"] == "bind":
         await db.run("""INSERT INTO mobile_schedules(owner, device, sid, id, binding, clock)
             VALUES(?,?,?,?,?,?) ON CONFLICT(owner,device,sid,id)
             DO UPDATE SET binding=excluded.binding,clock=excluded.clock""",(*row,fingerprint,spec.clock))
         if spec.rule:
+            if preserve_cursor:
+                state = await recurrence_state(db,row)
+                if not state or state["pending"] or Recurrence.model_validate_json(state["rule"])!=spec.rule:
+                    raise PermissionError
+                return {"next":state["next_due"],"remaining":state["remaining"]}
             previous = await db.one("""SELECT last_due FROM mobile_schedules
                 WHERE owner=? AND device=? AND sid=? AND id=?""", row)
             first = spec.rule.next_time(max(time.time(),previous["last_due"]))

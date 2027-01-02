@@ -53,7 +53,7 @@ final class MobileTask {
             ks.load(null);
             boolean chat = method.equals("POST") && path.endsWith("/chat");
             if (chat || path.startsWith(Gateway.A+"/tools/") || ks.containsAlias(ALIAS)) {
-                JSONObject proof=sign(obj("native_chat",chat ? 1 : 0,"mobile_schedule",chat ? 3 : 0,"path",android.net.Uri.decode(path),"method",method,
+                JSONObject proof=sign(obj("native_chat",chat ? 1 : 0,"mobile_schedule",chat ? 3 : 0,"phone_edits",chat,"path",android.net.Uri.decode(path),"method",method,
                         "time",System.currentTimeMillis()/1000,"nonce",UUID.randomUUID().toString()));
                 connection.setRequestProperty("X-Marui-Proof",proof.toString());
             }
@@ -92,6 +92,7 @@ final class MobileTask {
             if ("bind".equals(action) && job.has("call")) {
                 set(body,"turn",job.getString("turn"));
                 set(body,"call",job.getString("call"));
+                if(job.optBoolean("edit"))set(body,"edit",true);
             }
         }
 

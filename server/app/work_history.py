@@ -19,7 +19,7 @@ LABELS = {
     "general_web_search": "웹 검색", "general_web_open": "웹 문서 확인",
 }
 OPERATIONS = {
-    "schedule_tools": {"list": "예약 조회", "create": "예약 등록", "edit": "예약 수정",
+    "schedule_tools": {"phone_list": "스마트폰 예약 조회", "phone_edit": "스마트폰 예약 수정", "list": "예약 조회", "create": "예약 등록", "edit": "예약 수정",
                        "pause": "예약 일시정지", "resume": "예약 재개", "delete": "예약 삭제"},
     "markdown_document": {
         "list": "문서 목록 조회", "read": "문서 읽기", "read_many": "여러 문서 읽기", "search": "문서 검색",

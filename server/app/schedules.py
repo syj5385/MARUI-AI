@@ -685,6 +685,9 @@ async def prepare_classification(service, session, text, turn):
         service.antigravity.require_owner(owner, client["antigravity_access"])
     now = datetime.now(KST)
     instructions = INTENT if lean else INSTRUCTIONS
+    if turn:
+        instructions += ("\nFor listing or changing existing phone schedules, return action=none. "
+                         "The main chat checks the device tools. Never create a replacement timer.")
     if not lean and turn :
         instructions += ("\nFor requests to review collected Android SMS or app notifications at a future time, "
                          "return action=none so the chat model can check device scheduling. Never create a Gateway timer for this.")
@@ -942,7 +945,8 @@ async def agent_tool(service,turn,arguments,*,signal=None):
     # One public turn may issue parallel calls. Serialize list/check/write for this turn.
     async with turn.setdefault("_schedule_lock", asyncio.Lock()):
         specs = arguments.get("specs") if isinstance(arguments,dict) else None
-        if isinstance(specs,list) and any(isinstance(s,dict) and s.get("location") == "this_phone" for s in specs):
+        if (isinstance(arguments,dict) and arguments.get("action") in ("phone_list","phone_edit")
+                or isinstance(specs,list) and any(isinstance(s,dict) and s.get("location") == "this_phone" for s in specs)):
             from . import mobile_chat
             if signal is None:
                 return False,encoded({"error":"mobile_schedule_unavailable"})

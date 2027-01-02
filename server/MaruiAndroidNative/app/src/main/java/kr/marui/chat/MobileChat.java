@@ -37,7 +37,9 @@ final class MobileChat {
         String token=str(call,"call");
         String turn=watcher.id;
         if ("mobile_schedule".equals(str(call,"name"))) {
-            new MobileSchedules(chat).confirmFromChat(watcher,task,call);
+            MobileSchedules schedules=new MobileSchedules(chat);
+            if(call.has("operation")) PhoneEdits.handle(schedules,watcher,task,call);
+            else schedules.confirmFromChat(watcher,task,call);
             return;
         }
         a.run(()->{

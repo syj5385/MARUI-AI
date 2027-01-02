@@ -136,6 +136,11 @@ for line in sys.stdin:
                         expected_revision=output["revision"], previous="기존 밝기 20", content="기존 밝기 40"),
                         write_reference=True)
             continue
+        if context.get("phone_change") and result["success"]:
+            change=context["phone_change"]
+            change["specs"][0]["id"]=output["items"][0]["id"]
+            memory_call(thread,turn,"schedule_tools",change,write_reference=True)
+            continue
         if context.get("schedule_request"):
             assert result["success"] and "instructions" in output
             change=context["schedule_request"]
@@ -636,6 +641,12 @@ for line in sys.stdin:
             send(id=rid,result=result)
             memory_call(thread,turn,"tool_call",dict(tool_id=data["tool_id"],version=data["version"],
                         arguments={"device":data["target"]}),write_reference=True)
+            continue
+        if text.startswith("phone-edit-probe "):
+            assert "schedule_tools" in dynamic_tool_names[thread]
+            send(id=rid,result=result)
+            memory_call(thread,turn,"schedule_tools",{"action":"phone_list"},
+                        phone_change=json.loads(text.split(" ",1)[1]))
             continue
         if text.startswith("schedule-device-probe "):
             args=json.loads(text.split(" ",1)[1])
