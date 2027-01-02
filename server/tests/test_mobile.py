@@ -16,7 +16,7 @@ pytestmark = pytest.mark.asyncio
 def signed(endpoint, key=None, **fields):
     key = key or ec.generate_private_key(ec.SECP256R1())
     raw = json.dumps(dict(session=endpoint.split("/")[-1], nonce=str(uuid4()), time=int(time.time()),
-                          goal="today", **fields))
+                          goal=fields.pop("goal","today"), **fields))
     public = key.public_key().public_bytes(serialization.Encoding.DER,
                                            serialization.PublicFormat.SubjectPublicKeyInfo)
     return dict(payload=raw, public=base64.b64encode(public).decode(),
@@ -132,6 +132,8 @@ async def test_shared_rule_once(tmp_path,initial):
         current=db.general_context.instructions(owner)
         assert general_context.MOBILE_RULE not in current
         assert general_context.MOBILE_SCHEDULE_RULE not in current
+        assert "phone_edit" not in current
+        assert general_context.SYSTEM_POLICY.count("phone_edit")==1
         if initial:
             assert initial in current
     finally:

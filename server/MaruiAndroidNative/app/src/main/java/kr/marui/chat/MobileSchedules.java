@@ -361,10 +361,13 @@ final class MobileSchedules {
             job.put("revision",binding.getString("revision"));
             if(job.has("rule")) {
                 job.put("next",binding.getLong("next")*1000L);
-                job.put("remaining",child(job,"rule").opt("limit"));
+                job.put("remaining",binding.has("remaining")?binding.opt("remaining"):child(job,"rule").opt("limit"));
             }
             job.remove("call");
-            if(job.has("turn"))job.put("originTurn",job.remove("turn"));
+            if(job.optBoolean("edit")) {
+                job.remove("edit");
+                job.remove("turn");
+            } else if(job.has("turn"))job.put("originTurn",job.remove("turn"));
         }
         synchronized(db) {
             JSONObject jobs=db.schedules(mobile.scope);

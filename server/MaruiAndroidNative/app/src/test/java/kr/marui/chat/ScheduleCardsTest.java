@@ -291,6 +291,23 @@ public class ScheduleCardsTest {
         }
     }
 
+    @Test public void reviewDeviceChangesBeforeSaving() throws Exception {
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=controller.get();
+            setup(a);
+            JSONObject before=obj("id","one","title","기존","clock","23:40","goal","이전 조건","notify",true);
+            JSONObject after=obj("title","생활비","goal","새 조건","notify",false,"automate",true,
+                    "rule",obj("at","2099-01-01T20:30:00+09:00","repeat","weekly"));
+            Page page=PhoneEdits.review(a,false,obj("one",after),List.of(obj("id","one","before",before)));
+            assertNotNull(findByText(page.page,"변경 전"));
+            assertNotNull(findByText(page.page,PhoneEdits.summary(before)));
+            assertNotNull(findByText(page.page,"변경 후"));
+            assertNotNull(findByText(page.page,PhoneEdits.summary(after)));
+            assertNotNull(findByText(page.page,MobileSchedules.AUTOMATION));
+            page.close();
+        }
+    }
+
     @Test public void deviceResultsJoinCreationTopic() throws Exception {
         try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity a=controller.get();

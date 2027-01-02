@@ -1,5 +1,9 @@
 # 개발 기록
 
+## 미배포 · 2027-01-03 (KST)
+
+- 일반 대화에서 스마트폰 예약 조회를 허용하고 이름, 시각, 반복, 결과 알림, AI 검토 목표의 변경 전후를 비교해 저장할 수 있습니다. 기존 예약과 원래 대화의 연결을 유지합니다.
+
 ## 미배포 · 2027-01-02 (KST)
 
 - Keep local schedule successes and failures inside their original timeline topic, including after a one-time schedule ends.

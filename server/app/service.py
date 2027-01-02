@@ -1034,6 +1034,9 @@ class Gateway:
                         "Check saved IDs, report missing details or failed registration. Never duplicate an app timer.")
                 if mobile_chat.shared_scheduling(self,turn):
                     turn["phase_guidance"] = (turn.get("phase_guidance") or "") + " " + mobile_contract.PHONE_GUIDE
+                    if self.mobile_channels[turn["turn_id"]].scheduling==4:
+                        from .phone_edits import GUIDE as phone_edit_guide
+                        turn["phase_guidance"] += phone_edit_guide
                 elif mobile_contract.SCHEDULE_SPEC in mobile_chat.specs(self, turn):
                     turn["phase_guidance"] = (turn.get("phase_guidance") or "") + " " + mobile_contract.SCHEDULE_GUIDE
                 if turn.get("setup_pending"):
