@@ -21,7 +21,7 @@ from test_scheduled_tools import prepare, manual_queue
 pytestmark = pytest.mark.asyncio
 
 
-@pytest.mark.parametrize("mode", ["chain", "echo", "unknown", "unlisted", "pause", "limit", "revoked", "read_stop", "partial", "denied", "legacy", "negative", "unverified"])
+@pytest.mark.parametrize("mode", ["read_error", "chain", "echo", "unknown", "unlisted", "pause", "limit", "revoked", "read_stop", "partial", "denied", "legacy", "negative", "unverified"])
 async def test_phone_review_queue(server, monkeypatch, manual_queue, mode, tmp_path):
     path, _, spec = await prepare(server, monkeypatch)
     db = server.gateway.db
@@ -121,10 +121,12 @@ async def test_phone_review_queue(server, monkeypatch, manual_queue, mode, tmp_p
                 async with db.lock:
                     job = await db.one("SELECT * FROM tool_jobs WHERE status='queued'")
                 if job:
-                    assert (mode in ("chain","unknown","limit","negative","unverified") and not i) or mode in ("read_stop","partial")
+                    assert (mode in ("chain","unknown","limit","negative","unverified") and not i) or mode in ("read_stop","partial","read_error")
                     assert body not in db.key_cipher.decrypt(job["payload"]).decode()
-                    if mode=="negative":
-                        await db.tool_runtime.finish(job,"completed",{"total":0,"confirmed":False})
+                    if mode=="read_error":
+                        await db.tool_runtime.finish(job,"completed",{"ok":False,"status":"missing_total","message":body})
+                    elif mode=="negative":
+                        await db.tool_runtime.finish(job,"completed",{"total":0,"confirmed":False,"status":"conflict","message":body})
                     elif mode=="unknown":
                         await db.tool_runtime.finish(job,"failed",None,"unknown")
                     else:
@@ -141,6 +143,13 @@ async def test_phone_review_queue(server, monkeypatch, manual_queue, mode, tmp_p
         saved = json.loads(db.key_cipher.decrypt(stored["payload"]))
         assert saved["counts"] == counts and saved["failed"] == response.json()["failed"]
         assert (await db.one("SELECT next_due FROM mobile_recurrences"))["next_due"]==due+3600
+        assert saved["answer"] == answer
+        if mode=="read_error":
+            assert response.json()["failed"] and counts["unknown"]==0
+            assert "missing_total" in answer and body not in answer
+            break
+        if mode=="negative" and not i:
+            assert "conflict" in answer and body not in answer and counts["unknown"]==2
         if mode in ("unknown","negative","unverified"):
             assert counts["unknown"] == (0 if i else 2)
             assert {r["state"] for r in await db.all("SELECT state FROM mobile_action_states")}=={"unknown"}
@@ -216,3 +225,9 @@ async def test_signed_receipt_window_and_minimal_facts():
     for item in (dict(ref=1,values=values),dict(ref=0,values=dict(n="1234-5678-9012-3456"))):
         with pytest.raises(ValueError):
             mobile_automation.validated_facts([item],rows)
+
+
+async def test_phone_error_never_echoes_arbitrary_tool_text():
+    raw = {"error_code": "private value", "status": ["invalid"], "error": {"secret": True}}
+    assert mobile_automation.tool_failure(raw) == "도구가 오류를 반환했습니다."
+    assert "invalid_row" in mobile_automation.tool_failure(dict(raw, error_code="invalid_row"))
