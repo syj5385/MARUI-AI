@@ -199,7 +199,7 @@ function refreshPromptPlaceholder() {
   input.placeholder = promptPlaceholders[index];
 }
 const loginButton = el("login-form").querySelector("button[type=submit]");
-const compactSettings = window.matchMedia("(max-width: 40rem)");
+const compactSettings = window.matchMedia("(width < 600px), (max-width: 640px) and (height < 480px)");
 const tagColors = [
   { id: "red", name: "빨강", hex: "#e05252" },
   { id: "orange", name: "주황", hex: "#e68a3c" },

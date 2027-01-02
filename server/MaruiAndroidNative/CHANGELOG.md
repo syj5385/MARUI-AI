@@ -4,6 +4,8 @@
 
 - 일반 대화에서 스마트폰 예약 조회를 허용하고 이름, 시각, 반복, 결과 알림, AI 검토 목표의 변경 전후를 비교해 저장할 수 있습니다. 기존 예약과 원래 대화의 연결을 유지합니다.
 
+- 폴드폰이나 태블릿의 넓은 창에서는 왼쪽 설정 목록과 오른쪽 상세 설정을 함께 표시합니다. 접거나 펼쳐도 선택한 화면을 유지합니다.
+
 ## 미배포 · 2027-01-02 (KST)
 
 - Keep local schedule successes and failures inside their original timeline topic, including after a one-time schedule ends.
