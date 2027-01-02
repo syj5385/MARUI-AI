@@ -30,43 +30,44 @@ final class Settings {
         p.page.findViewById(R.id.back).setVisibility(View.GONE);
         p.page.findViewById(R.id.pageTitle).setPadding(t.dp(16), 0, 0, 0);
 
+        SettingsNavigation nav = new SettingsNavigation(p);
         p.sectionLabel("세션 및 에이전트");
         LinearLayout sessionCard = p.cardList();
-        p.cardRow(sessionCard, "일반 설정", () -> common(new Page(a, "일반 설정")));
-        p.cardRow(sessionCard, "대화 세션", this::memory);
-        p.cardRow(sessionCard, "예약 및 자동 메시지", () -> new Automation(c).menu());
-        p.cardRow(sessionCard, "알림 설정", () -> new Automation(c).notifications());
-        p.cardRow(sessionCard, "스마트폰 데이터", () -> new MobileSettings(c).show());
+        nav.row(sessionCard, "일반 설정", () -> common(new Page(a, "일반 설정")));
+        nav.row(sessionCard, "대화 세션", this::memory);
+        nav.row(sessionCard, "예약 및 자동 메시지", () -> new Automation(c).menu());
+        nav.row(sessionCard, "알림 설정", () -> new Automation(c).notifications());
+        nav.row(sessionCard, "스마트폰 데이터", () -> new MobileSettings(c).show());
 
         p.sectionLabel("화면 및 테마");
         LinearLayout displayCard = p.cardList();
-        p.cardRow(displayCard, "일반 옵션", this::displayOptions);
-        p.cardRow(displayCard, "글꼴", () -> new DisplaySettings(a).fonts(new Page(a, "글꼴")));
-        p.cardRow(displayCard, "테마", () -> themes(new Page(a, "테마")));
-        p.cardRow(displayCard, "앱 아이콘", () -> new DisplaySettings(a).icons(new Page(a, "앱 아이콘")));
-        p.cardRow(displayCard, "채팅창", () -> cards(new Page(a, "채팅창")));
+        nav.row(displayCard, "일반 옵션", this::displayOptions);
+        nav.row(displayCard, "글꼴", () -> new DisplaySettings(a).fonts(new Page(a, "글꼴")));
+        nav.row(displayCard, "테마", () -> themes(new Page(a, "테마")));
+        nav.row(displayCard, "앱 아이콘", () -> new DisplaySettings(a).icons(new Page(a, "앱 아이콘")));
+        nav.row(displayCard, "채팅창", () -> cards(new Page(a, "채팅창")));
 
         Tools tools = new Tools(c);
         p.sectionLabel("Tool 및 Secret");
         LinearLayout toolCard = p.cardList();
-        p.cardRow(toolCard, "스킬 라이브러리", tools::library);
-        p.cardRow(toolCard, "Secret 및 Key", tools::vault);
-        p.cardRow(toolCard, "Gateway SDK", tools::sdk);
+        nav.row(toolCard, "스킬 라이브러리", tools::library);
+        nav.row(toolCard, "Secret 및 Key", tools::vault);
+        nav.row(toolCard, "Gateway SDK", tools::sdk);
 
         p.sectionLabel("실행 환경");
         LinearLayout runnerCard = p.cardList();
-        p.cardRow(runnerCard, "Task Runner", tools::runner);
-        p.cardRow(runnerCard, "Tool Runner", tools::slots);
+        nav.row(runnerCard, "Task Runner", tools::runner);
+        nav.row(runnerCard, "Tool Runner", tools::slots);
 
         p.sectionLabel("친구 및 실험실");
         LinearLayout socialCard = p.cardList();
         FriendsPanel friendsPanel = new FriendsPanel(a);
-        p.cardRow(socialCard, "친구 관리", friendsPanel::friends);
-        p.cardRow(socialCard, "실험실", friendsPanel::lab);
+        nav.row(socialCard, "친구 관리", friendsPanel::friends);
+        nav.row(socialCard, "실험실", friendsPanel::lab);
 
         p.sectionLabel("지원 및 피드백");
         LinearLayout feedbackCard = p.cardList();
-        p.cardRow(feedbackCard, "개선 요구사항", () -> new Improvements(a).refresh());
+        nav.row(feedbackCard, "개선 요구사항", () -> new Improvements(a).refresh());
 
         LinearLayout bottomRow = new LinearLayout(a);
         bottomRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -111,6 +112,7 @@ final class Settings {
         p.body.addView(credits, clp);
         t.paint(credits);
         credits.setTextSize(Math.max(11f, t.font * .75f));
+        nav.start();
     }
 
     private void displayOptions() {

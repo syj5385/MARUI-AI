@@ -694,6 +694,10 @@ public class WindowsViewTests
             Assert.Equal(new[] { "일반 설정","대화 세션","예약 및 자동 메시지","알림 설정","일반 옵션","글꼴","테마","채팅창",
                 "스킬 라이브러리","Secret 및 Key","Gateway SDK","Task Runner","Tool Runner","친구 관리","실험실","개선 요구사항" }, entries);
             Snapshot(surface, "settings-390");
+            surface.Width = 600;
+            Flush();
+            Assert.Contains(Find<ScrollViewer>(settings), v => v.IsVisible && v.GetType().Name == "MenuPage");
+            Assert.Contains(Find<ComboBox>(settings), c => c.IsVisible);
             surface.Width = 640;
             Flush();
             Assert.Equal(640d, settings.Surface.ActualWidth);
@@ -814,7 +818,7 @@ public class WindowsViewTests
                     Flush();
                     Assert.True(settings.Surface.ActualWidth <= w);
                     Assert.Equal(w<=640 ? 0d : 20d,settings.Surface.CornerRadius.TopLeft);
-                    if (w==641 && menu is ("Secret 및 Key" or "Task Runner" or "예약 및 자동 메시지"))
+                    if (w==639 && menu is ("Secret 및 Key" or "Task Runner" or "예약 및 자동 메시지"))
                         expected = labels[0];
                     Assert.Contains(Find<TextBlock>(settings), b=>b.IsVisible && b.Text==expected);
                     Assert.Single(app.Windows.OfType<Window>(), win=>win.IsVisible);

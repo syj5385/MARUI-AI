@@ -4,6 +4,8 @@
 
 오른쪽 위 **새 키 만들기**에서 이름과 사용처를 입력하고 모델을 하나 이상 선택해 발급하세요. 목록의 복사·편집 아이콘이나 상세 화면에서 작업할 수 있습니다. 목록과 상세에는 키 끝 네 자리만 표시합니다. 이전 서버 또는 미보관 키는 모두 가립니다. **키 복사**를 누를 때만 원본을 요청합니다. 서버에 원본이 없으면 복사할 수 없습니다. 보호된 키는 편집할 수 없습니다. **편집**으로 이름, 사용처, 모델 접근 권한을 변경해도 러너 설정과 기본 지침은 유지됩니다.
 
+폴드폰을 펼쳐 설정을 열면 왼쪽 목록과 오른쪽 일반 설정이 함께 표시됩니다. 앱 너비가 640dp를 넘거나 너비 600dp 이상에 높이 480dp 이상일 때 두 칸으로 표시합니다. 이미 연 항목은 창을 줄여도 유지됩니다. 좁은 화면에서는 왼쪽 위 뒤로 가기를 눌러 목록으로 돌아갑니다.
+
 Chat opens with the latest 30 turns. Scroll up near the top to load the previous 30 without losing your reading position. Timeline chat loads 30 topics by last activity, keeping each original question and its follow-ups together. A long topic can contain more than 30 turns. This affects display only. Model context, stored history and memory rules stay unchanged.
 
 Use + on the left of a timeline reply to attach photos or files. Each thread keeps its own draft, separate from new topics. Select a pending file’s remove control to detach it. Incoming AI replies keep the current editor active.
@@ -293,7 +295,7 @@ Select **+** in **설정 → 지원 및 피드백 → 개선 요구사항** and 
 
 - YouTube 내장 플레이어와 외부 웹사이트 삽입은 지원하지 않는다. 일반 링크는 외부 앱으로 연다. 카드에서는 자체 포함된 HTML과 인라인 CSS·스크립트를 사용한다. 외부 라이브러리나 원격 이미지를 직접 불러올 수 없다.
 - 기기에서 지원하지 않는 코덱, 서버 변환 실패, 4 MiB를 넘는 HTML 미리보기는 원본 첨부로 확인한다. 실시간 카메라와 Runner는 무음 JPEG 프레임을 이용하며 임의 RTSP 주소나 HLS 재생 목록을 앱에 직접 입력하는 기능은 없다.
-- 설정은 좁은 화면의 단계별 탐색을 중심으로 구현했다. 넓은 화면의 설정 2열, 모든 모션, 일부 카드의 인라인 편집·복원과 웹의 모든 키보드·제스처 동작까지 동일하지는 않다.
+- 일부 카드의 인라인 편집·복원과 키보드·제스처 동작은 웹과 차이가 있다.
 - 예약의 후속 도구 검토·재계획과 Runner 입력, 스킬 버전 복원·공유 승인, 도구 일괄 작업과 상세 정책, 도구 연결과 별개로 비밀값을 신규 등록할 때의 사용자 지정 필드 구성, Runner의 다중 파일 관리·휴지통 등은 일부만 제공하거나 웹에서만 지원한다.
 - 웹의 PWA 설치·웹 푸시와 기존 WebView 로컬 데이터 이전은 포함하지 않는다. 일반 설정·대화·예약은 같은 서버 계정의 데이터를 읽고 태그·표시 설정과 전송 전 초안은 기기에서 관리한다. 프로세스 종료 후 작성 중인 초안 복원은 지원하지 않는다.
 

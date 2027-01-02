@@ -22,6 +22,7 @@ final class Page {
     final View page;
     final Appearance t;
     boolean saving;
+    SettingsNavigation navigation;
     enum Size { NORMAL, CHAT_STYLE, COMPACT, EXPANDED, SHEET, PREVIEW }
     private final Size size;
     private int loadVersion;
@@ -158,14 +159,17 @@ final class Page {
             return;
         }
         w.setGravity(Gravity.CENTER);
+        boolean split = owner.navigation != null && owner.navigation.resize(owner,width,height);
         boolean fullscreenPage = owner.isFullscreen(width);
         boolean floating = !fullscreenPage;
         int side = floating
-                ? a.theme.dp(owner.widthDp(width))
+                ? a.theme.dp(split ? Math.min(1152,width-32) : owner.widthDp(width))
                 : WindowManager.LayoutParams.MATCH_PARENT;
         int high = WindowManager.LayoutParams.WRAP_CONTENT;
         if (fullscreenPage) {
             high = WindowManager.LayoutParams.MATCH_PARENT;
+        } else if (split) {
+            high = a.theme.dp(Math.min(680, Math.round(height * .85f)));
         } else if (owner.size == Size.EXPANDED) {
             high = a.theme.dp(Math.min(height - 32, 736));
         } else {

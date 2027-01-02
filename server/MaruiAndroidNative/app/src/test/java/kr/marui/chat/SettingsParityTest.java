@@ -585,4 +585,71 @@ public class SettingsParityTest {
         assertTrue(top().getWindow().getAttributes().width < 840);
         assertTrue(top().getWindow().getAttributes().height < 680);
     }
+
+    @Test
+    @Config(qualifiers="ko-rKR-w674dp-h748dp-mdpi")
+    public void unfoldedSettingsSwitchAndFoldWithoutLosingDetail() throws Exception {
+        settings.show();
+        View panel=top().findViewById(R.id.page);
+        assertEquals("일반 설정",panel.<TextView>findViewById(R.id.pageTitle).getText());
+        DrawerSettingsTest.clickByText(panel,"일반 옵션");
+        panel=top().findViewById(R.id.page);
+        assertEquals("일반 옵션",panel.<TextView>findViewById(R.id.pageTitle).getText());
+        int w=top().getWindow().getAttributes().width, h=top().getWindow().getAttributes().height;
+        panel.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+        panel.layout(0,0,w,h);
+        View label=DrawerSettingsTest.findByText(panel,"대화 세션");
+        assertNotNull(label);
+        Rect left=new Rect(),right=new Rect();
+        label.getDrawingRect(left);
+        ((ViewGroup)panel).offsetDescendantRectToMyCoords(label,left);
+        View details=panel.findViewById(R.id.body);
+        details.getDrawingRect(right);
+        ((ViewGroup)panel).offsetDescendantRectToMyCoords(details,right);
+        assertTrue(left.right<=right.left && right.width()>=320);
+        Bitmap image=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+        panel.draw(new Canvas(image));
+        java.io.File screens=new java.io.File("build/screens");
+        screens.mkdirs();
+        try(var out=new java.io.FileOutputStream(new java.io.File(screens,"fold-settings.png"))) {
+            image.compress(Bitmap.CompressFormat.PNG,100,out);
+        }
+        assertEquals(View.GONE,panel.findViewById(R.id.back).getVisibility());
+        a.theme.prefs.edit().putString("marui-chat-theme","pure-white").apply();
+        a.applyTheme();
+        assertSame(details,panel.findViewById(R.id.body));
+        RuntimeEnvironment.setQualifiers("ko-rKR-w390dp-h844dp-mdpi");
+        a.onConfigurationChanged(a.getResources().getConfiguration());
+        assertSame(details,top().findViewById(R.id.body));
+        assertEquals(View.VISIBLE,panel.findViewById(R.id.back).getVisibility());
+        RuntimeEnvironment.setQualifiers("ko-rKR-w610dp-h690dp-mdpi");
+        a.onConfigurationChanged(a.getResources().getConfiguration());
+        assertSame(details,top().findViewById(R.id.body));
+        assertEquals(View.GONE,panel.findViewById(R.id.back).getVisibility());
+        DrawerSettingsTest.clickByText(panel,"예약 및 자동 메시지");
+        assertNotNull(DrawerSettingsTest.findByText(top().findViewById(R.id.page),"예약 관리"));
+    }
+
+    @Test
+    public void unfoldFromMenuAndReturnToMenuOnCover() {
+        settings.show();
+        View menu=top().findViewById(R.id.page);
+        RuntimeEnvironment.setQualifiers("ko-rKR-w680dp-h740dp-mdpi");
+        a.onConfigurationChanged(a.getResources().getConfiguration());
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals("일반 설정",top().<TextView>findViewById(R.id.pageTitle).getText());
+        DrawerSettingsTest.clickByText(top().findViewById(R.id.page),"테마");
+        View theme=top().findViewById(R.id.page);
+        views(theme,R.id.themeRow).get(1).performClick();
+        assertTrue(views(theme,R.id.themeRow).get(1).isSelected());
+        RuntimeEnvironment.setQualifiers("ko-rKR-w390dp-h844dp-mdpi");
+        a.onConfigurationChanged(a.getResources().getConfiguration());
+        theme.findViewById(R.id.back).performClick();
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertSame(menu,top().findViewById(R.id.page));
+        assertNotNull(menu.findViewById(R.id.body));
+        DrawerSettingsTest.clickByText(menu,"일반 옵션");
+        assertEquals("일반 옵션",top().<TextView>findViewById(R.id.pageTitle).getText());
+    }
 }

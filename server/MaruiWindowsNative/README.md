@@ -50,7 +50,7 @@ Timeline follow-up questions use a theme-colored line. After secure input, the a
 
 - Task Runner separates status, file browsing and folder usage. Select files for batch operations. Attach a file to the current general conversation without sending it. Tool Runner shows occupied and free slots and the longest wait.
 
-- Above 640 DIPs, settings show navigation beside the selected page. Shrinking the window keeps the open form. The color picker stays inside the settings panel.
+- Settings show navigation beside the selected page above 640 DIPs wide or at least 600 DIPs wide and 480 DIPs tall. Shrinking the window keeps the open form. The color picker stays inside the settings panel.
 
 - Ctrl+N opens the conversation format picker in the focused pane. Ctrl+L focuses its editor. Ctrl+B toggles the conversation list. Ctrl+, opens settings. Esc returns one settings level.
 - The app restores the saved window on a connected display and moves an unreachable title bar back to the primary work area after a monitor is disconnected.
