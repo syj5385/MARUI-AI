@@ -1,5 +1,7 @@
 # 마루이 LLMServer
 
+Android timeline chat groups local phone schedule results under the question that created the schedule, including schedules created in follow-ups. Older results can be linked if the matching schedule still has the original turn ID. Unlinked results remain visible separately.
+
 Chat opens with the latest 30 turns. Scroll up near the top to load the previous 30 without losing your reading position. Timeline chat loads 30 topics by last activity, keeping each original question and its follow-ups together. A long topic can contain more than 30 turns. This affects display only. Model context, stored history and memory rules stay unchanged.
 
 Use + on the left of a timeline reply to attach photos or files. Each thread keeps its own draft, separate from new topics. Select a pending file’s remove control to detach it. Incoming AI replies keep the current editor active.

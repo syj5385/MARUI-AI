@@ -66,16 +66,43 @@ final class MobileStore {
             Arrays.fill(key, (byte) 0);
         }
         db.execSQL("CREATE TABLE IF NOT EXISTS device_runs(seq INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,task TEXT NOT NULL,kind TEXT NOT NULL,title TEXT,ready INTEGER NOT NULL,failed INTEGER NOT NULL,seen INTEGER DEFAULT 0,payload TEXT NOT NULL)");
-        boolean missingSession;
+        boolean missingSession, missingOrigin;
         try(Cursor columns=db.rawQuery("SELECT * FROM device_runs LIMIT 0",null)) {
+            missingOrigin=columns.getColumnIndex("origin_turn")<0;
             missingSession=columns.getColumnIndex("sid")<0;
         }
         if(missingSession)db.execSQL("ALTER TABLE device_runs ADD COLUMN sid TEXT NOT NULL DEFAULT ''");
         db.execSQL("CREATE INDEX IF NOT EXISTS device_runs_session ON device_runs(scope,sid,ready,seq)");
         db.execSQL("CREATE INDEX IF NOT EXISTS device_runs_time ON device_runs(scope,ready DESC)");
         db.execSQL("CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY,v TEXT NOT NULL)");
+        if(missingOrigin) migrateRunOrigins();
         db.execSQL("CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY,origin TEXT UNIQUE,kind TEXT,at INTEGER,source TEXT,direction TEXT,body TEXT,hidden INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX IF NOT EXISTS records_time ON records(kind,at)");
+    }
+
+    private void migrateRunOrigins() {
+        db.beginTransaction();
+        try {
+            db.execSQL("ALTER TABLE device_runs ADD COLUMN origin_turn TEXT NOT NULL DEFAULT ''");
+            // Recover only exact schedule links that still exist on this installation.
+            try(Cursor rows=db.rawQuery("SELECT k,v FROM config WHERE k GLOB 'schedule:*'",null)) {
+                while(rows.moveToNext()) {
+                    String scope=rows.getString(0).substring("schedule:".length());
+                    JSONObject jobs;
+                    try { jobs=new JSONObject(rows.getString(1)); }
+                    catch(JSONException malformed) { continue; }
+                    for(Iterator<String> keys=jobs.keys();keys.hasNext();) {
+                        String id=keys.next();
+                        JSONObject job=child(jobs,id);
+                        String turn=str(job,"originTurn"), sid=str(job,"session");
+                        if(turn.isEmpty() || sid.isEmpty() || id.isEmpty() || !id.equals(str(job,"id")))continue;
+                        db.execSQL("UPDATE device_runs SET origin_turn=? WHERE scope=? AND task=? AND sid=?",
+                                new Object[]{turn,scope,id,sid});
+                    }
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
     }
 
     synchronized JSONObject get(String name) throws Exception {
@@ -121,9 +148,9 @@ final class MobileStore {
     }
 
     synchronized void recordRun(String scope,JSONObject job,JSONObject result,boolean failed) {
-        db.execSQL("INSERT INTO device_runs(scope,task,kind,title,ready,failed,payload,sid) VALUES(?,?,?,?,?,?,?,?)",
+        db.execSQL("INSERT INTO device_runs(scope,task,kind,title,ready,failed,payload,sid,origin_turn) VALUES(?,?,?,?,?,?,?,?,?)",
                 new Object[]{scope,str(job,"id"),str(job,"kind"),str(job,"title"),result.optLong("at",System.currentTimeMillis())/1000,
-                        failed?1:0,result.toString(),str(job,"session")});
+                        failed?1:0,result.toString(),str(job,"session"),str(job,"originTurn")});
         timelineVersion++;
     }
 
@@ -147,11 +174,11 @@ final class MobileStore {
         if(scope.isEmpty() || sid.isEmpty() || previous==timelineVersion)return null;
         List<JSONObject> jobs=MobileSchedules.localRows(schedules(scope),sid);
         List<DeviceTimeline.Result> runs=new ArrayList<>();
-        try(Cursor r=db.rawQuery("SELECT seq,ready,title,failed,payload FROM device_runs "+
+        try(Cursor r=db.rawQuery("SELECT seq,ready,title,failed,payload,origin_turn FROM device_runs "+
                 "WHERE scope=? AND sid=? ORDER BY ready,seq",new String[]{scope,sid})) {
             while(r.moveToNext()) {
                 String answer=str(new JSONObject(r.getString(4)),"answer","결과가 없습니다.");
-                runs.add(new DeviceTimeline.Result(r.getLong(0),r.getLong(1),r.getString(2),r.getInt(3)!=0,answer));
+                runs.add(new DeviceTimeline.Result(r.getLong(0),r.getLong(1),r.getString(2),r.getInt(3)!=0,answer,r.getString(5)));
             }
         }
         return new DeviceTimeline.Snapshot(timelineVersion,jobs,runs);

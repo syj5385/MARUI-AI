@@ -675,6 +675,7 @@ final class Chat {
             int start=transcript.find(FirstSetup.ID)==0 ? 1 : 0;
             transcript.items.addAll(start,earlier);
             transcript.notifyItemRangeInserted(start,earlier.size());
+            transcript.device.linkResults();
             if (first>=start) history.keepPosition(first+earlier.size(),top);
             else if (first<0) history.keepPosition(start,0);
             controls();
