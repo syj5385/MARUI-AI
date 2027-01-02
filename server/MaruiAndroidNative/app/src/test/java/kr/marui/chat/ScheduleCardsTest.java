@@ -291,6 +291,48 @@ public class ScheduleCardsTest {
         }
     }
 
+    @Test public void deviceResultsJoinCreationTopic() throws Exception {
+        try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity a=controller.get();
+            JSONObject root=setup(a);
+            a.mobileScope="test";
+            a.primary.current.put("chat_style","intent");
+            Transcript t=a.primary.transcript;
+            root.put("input",obj("content","정산해 줘"));
+            t.upsert(root,true);
+            t.upsert(obj("turn_id","reply","intent_parent","t","status","completed",
+                    "input",obj("content","매일 예약해 줘")),false);
+            JSONObject job=obj("id","one","session",SID,"originTurn","reply");
+            var failure=new DeviceTimeline.Result(4,200,"정산",true,"실패","reply");
+            t.device.apply(new DeviceTimeline.Snapshot(1,List.of(job),List.of(failure)));
+            assertEquals(t.find("t"),t.owner(t.find("local:4")));
+            var cell=t.onCreateViewHolder(a.primary.list,0);
+            t.onBindViewHolder(cell,t.find("t"));
+            assertNotNull(findByText(Transcript.childRow(cell.itemView,"local:4"),"실행 결과 상세 보기"));
+            t.onBindViewHolder(cell,t.find("local:4"));
+            assertEquals(View.GONE,cell.itemView.getVisibility());
+            var success=new DeviceTimeline.Result(5,210,"정산",false,"완료","t");
+            var unrelated=new DeviceTimeline.Result(6,220,"정산",true,"실패");
+            t.device.apply(new DeviceTimeline.Snapshot(2,List.of(),List.of(success,unrelated)));
+            assertEquals(-1,t.find("local:4"));
+            assertEquals(t.find("t"),t.owner(t.find("local:5")));
+            assertEquals(t.find("local:6"),t.owner(t.find("local:6")));
+            a.primary.current.put("chat_style","original");
+            assertEquals(t.find("local:5"),t.owner(t.find("local:5")));
+            t.clear();
+            a.primary.current.put("chat_style","intent");
+            t.device.apply(new DeviceTimeline.Snapshot(3,List.of(),List.of(
+                    new DeviceTimeline.Result(5,210,"정산",false,"완료","t"))));
+            assertEquals(0,t.owner(0));
+            t.items.add(0,root);
+            t.notifyItemInserted(0);
+            t.device.linkResults();
+            assertEquals(0,t.owner(1));
+            t.onBindViewHolder(cell,0);
+            assertNotNull(Transcript.childRow(cell.itemView,"local:5"));
+        }
+    }
+
     @Test public void deviceCardAndLocalResultsSurviveReloadAndDeletion() throws Exception {
         try(var controller=Robolectric.buildActivity(MainActivity.class).setup()) {
             MainActivity a=controller.get();

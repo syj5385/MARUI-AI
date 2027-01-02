@@ -62,7 +62,10 @@ class ScheduleRequest(BaseModel):
 
 
 SCHEDULE = "mobile_schedule"
-PHONE_LIFECYCLE = "Phone schedules survive chat expiry and deletion. Use 예약 관리 on the originating phone to confirm recovery from the next future time and 예약 실행 내역 for results. "
+PHONE_LIFECYCLE = (
+    "Phone schedules survive chat expiry and deletion. Use 예약 관리 on the originating phone to confirm recovery from the next future time and 예약 실행 내역 for results. "
+    "Updated Android clients group local results under the original question when the topic is available. Do not repost them. "
+)
 SCHEDULE_GUIDE = (
     PHONE_LIFECYCLE +
     "For an explicit one-time or daily review of collected smartphone SMS or app notifications, use mobile_schedule "
@@ -72,7 +75,7 @@ SCHEDULE_GUIDE = (
     "Never convert one-time to daily. Ask if timing is unclear. Use kind sms, notification or both, title and goal in the user's language, notify=true unless declined. "
     "The normal window is the prior 24 hours. No deletion or external writes. "
     "The user must confirm on the phone. Only saved=true confirms registration. "
-    "Updated Android clients show the active card and local result in the original chat. "
+    "Updated Android clients show the active card in the original chat. "
     "Use 예약 실행 내역 to check results on the originating phone. A saved schedule is not a completed run. "
     "On cancellation stop. If uncertain, check 예약 관리 on the phone and never retry automatically."
 )

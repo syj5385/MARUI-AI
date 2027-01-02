@@ -11,8 +11,14 @@ final class DeviceTimeline {
         final long ready;
         final String title;
         final boolean failed;
+        final String originTurn;
 
         Result(long seq,long ready,String title,boolean failed,String answer) {
+            this(seq,ready,title,failed,answer,"");
+        }
+
+        Result(long seq,long ready,String title,boolean failed,String answer,String originTurn) {
+            this.originTurn=originTurn;
             this.ready=ready;
             this.title=title;
             this.failed=failed;
@@ -88,18 +94,41 @@ final class DeviceTimeline {
         for(int i=items.size()-1;i>=0;i--) {
             JSONObject row=items.get(i);
             if(row instanceof Result && !missing.remove(str(row,"turn_id"))) {
+                int owner=transcript.owner(i);
                 items.remove(i);
                 transcript.notifyItemRemoved(i);
+                if(owner<i)transcript.notifyItemChanged(owner);
             }
         }
         int index=0;
         for(Result run:snapshot.runs()) {
             if(!missing.contains(str(run,"turn_id")))continue;
+            // Device clocks can precede server timestamps. A reply must follow its question.
+            if(transcript.c.topics.enabled() && !run.originTurn.isEmpty())index=Math.max(index,transcript.find(run.originTurn)+1);
             while(index<items.size() && timestamp(items.get(index))<=run.ready)index++;
             items.add(index,run);
             transcript.notifyItemInserted(index++);
         }
+        linkResults();
         transcript.c.controls();
+    }
+
+    // A schedule can be created by a follow-up. The adapter nests only one level.
+    // Revisit unresolved links when paging brings the original topic into view.
+    void linkResults() {
+        List<JSONObject> items=transcript.items;
+        for(int i=0;i<items.size();i++) {
+            if(!(items.get(i) instanceof Result run) || run.originTurn.isEmpty())continue;
+            if(run.has("intent_parent"))continue;
+            int source=transcript.find(run.originTurn);
+            if(source<0)continue;
+            String parent=str(items.get(source),"intent_parent");
+            if(parent.isEmpty())parent=run.originTurn;
+            set(run,"intent_parent",parent);
+            transcript.notifyItemChanged(i);
+            int owner=transcript.owner(i);
+            if(owner!=i)transcript.notifyItemChanged(owner);
+        }
     }
 
     private static long timestamp(JSONObject item) {

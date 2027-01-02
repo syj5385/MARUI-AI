@@ -4,6 +4,12 @@
 
 ## 2027-01-02 (KST)
 
+### Android phone schedule threads
+
+- Store the creating turn with each local result. Attach successes and failures to the root topic, including follow-ups and older pages. Restore existing links by exact account, session and schedule ID when the schedule remains available. Keep unresolved results visible separately.
+- Updated Android help, the web guide and mobile_contract.py for both phone scheduling paths. SYSTEM.md already prohibits duplicate delivery. No changes to personal instructions, bootstrap, execution, permissions or Gateway delivery.
+- Reproduced a detached result on 1146735. Offline Gradle :app:testDebugUnitTest passed 27 cases across ScheduleCardsTest, IntentTimelineTest, MobilePolicyTest and ConversationTest. pytest -q tests/test_mobile.py tests/test_phone_automation.py passed 46 cases. Checked migration SQL with synthetic SQLite rows. No physical SQLCipher upgrade or live schedule was run. Other clients cannot access the Android inbox.
+
 ### 스마트폰 예약의 신규 입력과 실패 사유
 
 - 승인된 신규 입력은 필수값이 갖춰진 건부터 검증과 재조회가 가능한 전용 도구를 사용하도록 실행 안내를 변경했습니다.

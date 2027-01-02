@@ -1,5 +1,9 @@
 # 개발 기록
 
+## 미배포 · 2027-01-02 (KST)
+
+- Keep local schedule successes and failures inside their original timeline topic, including after a one-time schedule ends.
+
 ## 미배포 · 2027-01-01 (KST)
 
 - Add development models and effort preferences under General Settings.
